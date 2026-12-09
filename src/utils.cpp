@@ -229,6 +229,43 @@ ImageFormat FormatFromDisplayName(std::wstring_view value) {
     return ImageFormat::Png;
 }
 
+const char* ThemeModeSettingValue(ThemeMode mode) {
+    switch (mode) {
+    case ThemeMode::Dark:
+        return "dark";
+    case ThemeMode::Light:
+        return "light";
+    case ThemeMode::System:
+    default:
+        return "system";
+    }
+}
+
+ThemeMode ThemeModeFromSettingValue(std::string_view value) {
+    if (value == "dark") {
+        return ThemeMode::Dark;
+    }
+    if (value == "light") {
+        return ThemeMode::Light;
+    }
+    return ThemeMode::System;
+}
+
+const char* OutputModeSettingValue(OutputMode mode) {
+    return mode == OutputMode::SourceDirectory ? "source" : "custom";
+}
+
+OutputMode OutputModeFromSettingValue(std::string_view value) {
+    return value == "source" ? OutputMode::SourceDirectory : OutputMode::CustomDirectory;
+}
+
+std::wstring ContainingDirectory(std::wstring_view filePath) {
+    if (filePath.empty()) {
+        return {};
+    }
+    return std::filesystem::path(filePath).parent_path().wstring();
+}
+
 bool EnsureDirectory(const std::wstring& path) {
     if (path.empty()) {
         return false;

@@ -13,6 +13,8 @@ Windows 10/11 x64 原生视频截帧工具，使用 C++20、Win32、Direct2D/Dir
 - HDR / HLG / Dolby Vision 由 libmpv/libplacebo 解码；HDR 显示器可直通预览，截图输出为兼容性更好的 SDR PNG/JPEG/WebP。
 - 内嵌字幕检测、开关和轨道选择，支持文字字幕和 PGS 位图字幕。
 - 单张截图、按数量自动均分、多自定义时间点截图；自定义点可点击预览。
+- 输出目录可选择指定文件夹，或直接保存到源视频所在目录。
+- 支持浅色、深色和跟随系统三种主题；跟随系统时会响应 Windows 应用主题变化。
 - 设置保存在 `%LocalAppData%\FrameGrab\settings.ini`。
 
 ## 已生成的发布物

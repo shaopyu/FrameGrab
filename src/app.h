@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <commctrl.h>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <mpv/client.h>
@@ -28,16 +29,21 @@ private:
         Custom,
     };
 
+    struct ThemeColors;
+
     enum ControlId : int {
         ID_OPEN = 100,
         ID_PLAY,
         ID_BACK,
         ID_FORWARD,
         ID_MUTE,
+        ID_THEME_LABEL,
+        ID_THEME,
         ID_TIMELINE,
         ID_SUBTITLE_LABEL,
         ID_SUBTITLE,
         ID_OUTPUT_LABEL,
+        ID_OUTPUT_MODE,
         ID_OUTPUT_EDIT,
         ID_BROWSE,
         ID_FORMAT_LABEL,
@@ -76,10 +82,36 @@ private:
     bool CreateMainWindow(HINSTANCE instance, int showCommand);
     void CreateControls();
     void CreateUiFonts();
-    void ApplyTheme(HWND control);
+    void ApplyControlTheme(HWND control);
+    void ApplyVisualTheme();
+    void UpdateThemeCombo();
+    bool SystemUsesDarkTheme() const;
+    const ThemeColors& Colors() const;
     void LayoutControls();
     void PaintBackground();
-    void DrawOwnerButton(const DRAWITEMSTRUCT* item);
+    void PaintTimeline(HWND control);
+    void PaintProgressBar(HWND control);
+    void PaintComboBox(HWND control);
+    void PaintStatic(HWND control);
+    void DrawEditFrame(HWND control);
+    void DrawOwnerControl(const DRAWITEMSTRUCT* item);
+    void DrawRadioButton(const DRAWITEMSTRUCT* item);
+
+    static LRESULT CALLBACK TimelineSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                                 LPARAM lParam, UINT_PTR subclassId,
+                                                 DWORD_PTR refData);
+    static LRESULT CALLBACK ProgressSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                                 LPARAM lParam, UINT_PTR subclassId,
+                                                 DWORD_PTR refData);
+    static LRESULT CALLBACK ComboBoxSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                                 LPARAM lParam, UINT_PTR subclassId,
+                                                 DWORD_PTR refData);
+    static LRESULT CALLBACK EditSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                             LPARAM lParam, UINT_PTR subclassId,
+                                             DWORD_PTR refData);
+    static LRESULT CALLBACK StaticSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                               LPARAM lParam, UINT_PTR subclassId,
+                                               DWORD_PTR refData);
 
     void OnCommand(int id, int notificationCode, HWND control);
     void OnNotify(const NMHDR* header);
@@ -112,6 +144,8 @@ private:
     int CurrentAutoCount() const;
     int CurrentQuality() const;
     ImageFormat CurrentImageFormat() const;
+    std::wstring CurrentOutputFolder() const;
+    void UpdateOutputModeUi();
     void SeekTo(double seconds, bool exact, bool pauseAfterSeek);
     void TogglePlayPause();
     void Nudge(double deltaSeconds);
@@ -145,11 +179,14 @@ private:
     HWND backButton_ = nullptr;
     HWND forwardButton_ = nullptr;
     HWND muteButton_ = nullptr;
+    HWND themeLabel_ = nullptr;
+    HWND themeCombo_ = nullptr;
     HWND timeline_ = nullptr;
     HWND timeLabel_ = nullptr;
     HWND subtitleLabel_ = nullptr;
     HWND subtitleCombo_ = nullptr;
     HWND outputLabel_ = nullptr;
+    HWND outputModeCombo_ = nullptr;
     HWND outputEdit_ = nullptr;
     HWND browseButton_ = nullptr;
     HWND formatLabel_ = nullptr;
@@ -178,12 +215,16 @@ private:
     std::vector<HWND> themedControls_;
     HFONT uiFont_ = nullptr;
     HBRUSH backgroundBrush_ = nullptr;
+    HBRUSH inputBrush_ = nullptr;
+    HBRUSH listBrush_ = nullptr;
+    HBRUSH buttonBrush_ = nullptr;
 
     ID2D1Factory* d2dFactory_ = nullptr;
     IDWriteFactory* dwriteFactory_ = nullptr;
     ID2D1HwndRenderTarget* renderTarget_ = nullptr;
     ID2D1LinearGradientBrush* backgroundGradient_ = nullptr;
     ID2D1SolidColorBrush* panelBrush_ = nullptr;
+    ID2D1SolidColorBrush* panelBorderBrush_ = nullptr;
     ID2D1SolidColorBrush* accentBrush_ = nullptr;
     IDWriteTextFormat* titleFormat_ = nullptr;
     IDWriteTextFormat* subtitleFormat_ = nullptr;
@@ -211,6 +252,10 @@ private:
     bool closing_ = false;
 
     ImageFormat imageFormat_ = ImageFormat::Png;
+    ThemeMode themeMode_ = ThemeMode::System;
+    OutputMode outputMode_ = OutputMode::CustomDirectory;
+    bool darkTheme_ = true;
+    bool applyingTheme_ = false;
     int quality_ = 92;
     int autoCount_ = 3;
     BatchMode batchMode_ = BatchMode::Auto;

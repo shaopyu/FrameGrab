@@ -27,14 +27,79 @@
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1
 #define DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 19
 #endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+#ifndef DWMWA_TEXT_COLOR
+#define DWMWA_TEXT_COLOR 36
+#endif
+
+struct App::ThemeColors {
+    COLORREF window;
+    COLORREF panel;
+    COLORREF panelBorder;
+    COLORREF text;
+    COLORREF mutedText;
+    COLORREF disabledText;
+    COLORREF inputBackground;
+    COLORREF inputBorder;
+    COLORREF inputFocusBorder;
+    COLORREF listBackground;
+    COLORREF buttonBackground;
+    COLORREF buttonBorder;
+    COLORREF buttonPressed;
+    COLORREF tabInactiveBackground;
+    COLORREF tabInactiveBorder;
+    COLORREF accent;
+    COLORREF accentBorder;
+    COLORREF accentPressed;
+    COLORREF accentText;
+    COLORREF dangerBackground;
+    COLORREF dangerBorder;
+    COLORREF dangerPressed;
+    COLORREF dangerText;
+    COLORREF disabledBackground;
+    COLORREF disabledBorder;
+    COLORREF trackBackground;
+    COLORREF trackDisabled;
+    D2D1_COLOR_F gradientStart;
+    D2D1_COLOR_F gradientMiddle;
+    D2D1_COLOR_F gradientEnd;
+    D2D1_COLOR_F d2dPanel;
+    D2D1_COLOR_F d2dPanelBorder;
+    D2D1_COLOR_F d2dAccent;
+};
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"FrameGrab.MainWindow";
 constexpr wchar_t kWindowTitle[] = L"帧取 FrameGrab";
 constexpr wchar_t kPreviewClass[] = L"FrameGrab.Preview";
-constexpr COLORREF kBackgroundColor = RGB(15, 18, 25);
-constexpr COLORREF kTextColor = RGB(228, 233, 244);
-constexpr COLORREF kMutedTextColor = RGB(146, 156, 176);
+
+constexpr UINT_PTR kTimelineSubclassId = 1;
+constexpr UINT_PTR kProgressSubclassId = 2;
+constexpr UINT_PTR kComboSubclassId = 3;
+constexpr UINT_PTR kEditSubclassId = 4;
+constexpr UINT_PTR kStaticSubclassId = 5;
+
+bool ReadSystemDarkTheme() {
+    DWORD lightTheme = 1;
+    DWORD size = sizeof(lightTheme);
+    DWORD type = 0;
+    const LSTATUS status = RegGetValueW(
+        HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme", RRF_RT_REG_DWORD, &type,
+        &lightTheme, &size);
+    return status == ERROR_SUCCESS && type == REG_DWORD && lightTheme == 0;
+}
+
+D2D1_COLOR_F D2DColor(COLORREF color, float alpha = 1.0f) {
+    return D2D1::ColorF(GetRValue(color) / 255.0f, GetGValue(color) / 255.0f,
+                        GetBValue(color) / 255.0f, alpha);
+}
 
 template <typename T>
 void SafeRelease(T*& value) {
@@ -102,10 +167,6 @@ bool NodeFlag(const mpv_node& node, const char* key, bool fallback = false) {
     return fallback;
 }
 
-D2D1_COLOR_F Color(float r, float g, float b, float a = 1.0f) {
-    return D2D1::ColorF(r, g, b, a);
-}
-
 LRESULT CALLBACK PreviewWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_ERASEBKGND:
@@ -142,6 +203,7 @@ App::~App() {
     }
     SafeRelease(backgroundGradient_);
     SafeRelease(panelBrush_);
+    SafeRelease(panelBorderBrush_);
     SafeRelease(accentBrush_);
     SafeRelease(renderTarget_);
     SafeRelease(titleFormat_);
@@ -156,6 +218,18 @@ App::~App() {
     if (backgroundBrush_) {
         DeleteObject(backgroundBrush_);
         backgroundBrush_ = nullptr;
+    }
+    if (inputBrush_) {
+        DeleteObject(inputBrush_);
+        inputBrush_ = nullptr;
+    }
+    if (listBrush_) {
+        DeleteObject(listBrush_);
+        listBrush_ = nullptr;
+    }
+    if (buttonBrush_) {
+        DeleteObject(buttonBrush_);
+        buttonBrush_ = nullptr;
     }
 }
 
@@ -179,7 +253,10 @@ int App::Run(HINSTANCE instance, int showCommand, std::wstring initialFile) {
 }
 
 bool App::CreateMainWindow(HINSTANCE instance, int showCommand) {
-    backgroundBrush_ = CreateSolidBrush(kBackgroundColor);
+    LoadSettings();
+    darkTheme_ = themeMode_ == ThemeMode::Dark ||
+                 (themeMode_ == ThemeMode::System && ReadSystemDarkTheme());
+    backgroundBrush_ = CreateSolidBrush(Colors().window);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
@@ -223,9 +300,7 @@ bool App::CreateMainWindow(HINSTANCE instance, int showCommand) {
         return false;
     }
 
-    BOOL dark = TRUE;
-    DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-    DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, &dark, sizeof(dark));
+    ApplyVisualTheme();
 
     ShowWindow(hwnd_, showCommand);
     UpdateWindow(hwnd_);
@@ -272,7 +347,8 @@ LRESULT App::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
                      SWP_NOZORDER | SWP_NOACTIVATE);
         CreateUiFonts();
         LayoutControls();
-        InvalidateRect(hwnd_, nullptr, TRUE);
+        RedrawWindow(hwnd_, nullptr, nullptr,
+                     RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
         return 0;
     }
 
@@ -294,31 +370,61 @@ LRESULT App::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
 
+    case WM_SETTINGCHANGE:
+    case WM_SYSCOLORCHANGE:
+    case WM_THEMECHANGED:
+        if (themeMode_ == ThemeMode::System) {
+            ApplyVisualTheme();
+        } else if (message == WM_THEMECHANGED) {
+            ApplyVisualTheme();
+        }
+        return 0;
+
     case WM_CTLCOLORSTATIC: {
         HDC dc = reinterpret_cast<HDC>(wParam);
-        SetTextColor(dc, kTextColor);
+        HWND control = reinterpret_cast<HWND>(lParam);
+        const ThemeColors& colors = Colors();
+        const bool input = control == outputEdit_ || control == subtitleCombo_ ||
+                           control == formatCombo_ || control == themeCombo_ ||
+                           control == outputModeCombo_;
+        SetTextColor(dc, IsWindowEnabled(control) ? colors.text : colors.disabledText);
+        SetBkColor(dc, input ? colors.inputBackground : colors.window);
         SetBkMode(dc, TRANSPARENT);
-        return reinterpret_cast<LRESULT>(backgroundBrush_);
+        return reinterpret_cast<LRESULT>(input ? inputBrush_ : backgroundBrush_);
     }
 
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORLISTBOX: {
         HDC dc = reinterpret_cast<HDC>(wParam);
-        SetTextColor(dc, kTextColor);
-        SetBkColor(dc, RGB(30, 35, 46));
-        return reinterpret_cast<LRESULT>(backgroundBrush_);
+        HWND control = reinterpret_cast<HWND>(lParam);
+        const ThemeColors& colors = Colors();
+        SetTextColor(dc, IsWindowEnabled(control) ? colors.text : colors.disabledText);
+        SetBkColor(dc, message == WM_CTLCOLORLISTBOX ? colors.listBackground
+                                                     : colors.inputBackground);
+        return reinterpret_cast<LRESULT>(message == WM_CTLCOLORLISTBOX
+                                             ? listBrush_ : inputBrush_);
     }
 
     case WM_CTLCOLORBTN: {
         HDC dc = reinterpret_cast<HDC>(wParam);
-        SetTextColor(dc, kTextColor);
-        SetBkColor(dc, kBackgroundColor);
-        return reinterpret_cast<LRESULT>(backgroundBrush_);
+        const ThemeColors& colors = Colors();
+        SetTextColor(dc, colors.text);
+        SetBkColor(dc, colors.window);
+        return reinterpret_cast<LRESULT>(buttonBrush_);
     }
 
     case WM_DRAWITEM:
-        DrawOwnerButton(reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
+        DrawOwnerControl(reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
         return TRUE;
+
+    case WM_MEASUREITEM: {
+        auto* measure = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+        if (measure && measure->CtlType == ODT_COMBOBOX) {
+            measure->itemHeight = static_cast<UINT>(Scale(26));
+            return TRUE;
+        }
+        return 0;
+    }
 
     case WM_COMMAND:
         OnCommand(LOWORD(wParam), HIWORD(wParam), reinterpret_cast<HWND>(lParam));
@@ -412,7 +518,7 @@ void App::CreateControls() {
             0, 0, 10, 10, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
             instance_, nullptr);
         if (control) {
-            ApplyTheme(control);
+            ApplyControlTheme(control);
         }
         return control;
     };
@@ -423,31 +529,41 @@ void App::CreateControls() {
     backButton_ = create(L"BUTTON", L"-5 秒", BS_OWNERDRAW, 0, ID_BACK);
     forwardButton_ = create(L"BUTTON", L"+5 秒", BS_OWNERDRAW, 0, ID_FORWARD);
     muteButton_ = create(L"BUTTON", L"静音", BS_OWNERDRAW, 0, ID_MUTE);
+    themeLabel_ = create(L"STATIC", L"主题", SS_OWNERDRAW | SS_CENTERIMAGE, 0, ID_THEME_LABEL);
+    themeCombo_ = create(L"COMBOBOX", L"",
+                         CBS_DROPDOWNLIST | WS_VSCROLL,
+                         0, ID_THEME);
 
-    timeLabel_ = create(L"STATIC", L"00:00:00 / 00:00:00", SS_LEFT | SS_CENTERIMAGE, 0, 0);
+    timeLabel_ = create(L"STATIC", L"00:00:00 / 00:00:00", SS_OWNERDRAW | SS_CENTERIMAGE, 0, 0);
     timeline_ = create(TRACKBAR_CLASSW, L"", TBS_NOTICKS | TBS_HORZ, 0, ID_TIMELINE);
 
-    subtitleLabel_ = create(L"STATIC", L"内嵌字幕", SS_LEFT, 0, ID_SUBTITLE_LABEL);
-    subtitleCombo_ = create(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 0, ID_SUBTITLE);
-    outputLabel_ = create(L"STATIC", L"输出文件夹", SS_LEFT, 0, ID_OUTPUT_LABEL);
-    outputEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY, WS_EX_CLIENTEDGE, ID_OUTPUT_EDIT);
+    subtitleLabel_ = create(L"STATIC", L"内嵌字幕", SS_OWNERDRAW, 0, ID_SUBTITLE_LABEL);
+    subtitleCombo_ = create(L"COMBOBOX", L"",
+                            CBS_DROPDOWNLIST | WS_VSCROLL,
+                            0, ID_SUBTITLE);
+    outputLabel_ = create(L"STATIC", L"输出文件夹", SS_OWNERDRAW, 0, ID_OUTPUT_LABEL);
+    outputModeCombo_ = create(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL,
+                              0, ID_OUTPUT_MODE);
+    outputEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY | WS_BORDER, 0, ID_OUTPUT_EDIT);
     browseButton_ = create(L"BUTTON", L"选择", BS_OWNERDRAW, 0, ID_BROWSE);
-    formatLabel_ = create(L"STATIC", L"图片格式", SS_LEFT, 0, ID_FORMAT_LABEL);
-    formatCombo_ = create(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 0, ID_FORMAT);
-    qualityLabel_ = create(L"STATIC", L"质量", SS_LEFT, 0, ID_QUALITY_LABEL);
-    qualityEdit_ = create(L"EDIT", L"92", ES_AUTOHSCROLL | ES_NUMBER, WS_EX_CLIENTEDGE, ID_QUALITY);
+    formatLabel_ = create(L"STATIC", L"图片格式", SS_OWNERDRAW, 0, ID_FORMAT_LABEL);
+    formatCombo_ = create(L"COMBOBOX", L"",
+                          CBS_DROPDOWNLIST | WS_VSCROLL,
+                          0, ID_FORMAT);
+    qualityLabel_ = create(L"STATIC", L"质量", SS_OWNERDRAW, 0, ID_QUALITY_LABEL);
+    qualityEdit_ = create(L"EDIT", L"92", ES_AUTOHSCROLL | ES_NUMBER | WS_BORDER, 0, ID_QUALITY);
 
     tabSingleButton_ = create(L"BUTTON", L"单张截图", BS_OWNERDRAW, 0, ID_TAB_SINGLE);
     tabBatchButton_ = create(L"BUTTON", L"多张截图", BS_OWNERDRAW, 0, ID_TAB_BATCH);
     singleCaptureButton_ = create(L"BUTTON", L"截取当前帧", BS_OWNERDRAW, 0, ID_CAPTURE_SINGLE);
 
-    autoRadio_ = create(L"BUTTON", L"按数量自动均分", BS_AUTORADIOBUTTON | WS_GROUP, 0, ID_AUTO_RADIO);
-    countLabel_ = create(L"STATIC", L"张数", SS_LEFT, 0, ID_COUNT_LABEL);
-    countEdit_ = create(L"EDIT", L"3", ES_AUTOHSCROLL | ES_NUMBER, WS_EX_CLIENTEDGE, ID_COUNT);
-    customRadio_ = create(L"BUTTON", L"自定义时间点", BS_AUTORADIOBUTTON, 0, ID_CUSTOM_RADIO);
+    autoRadio_ = create(L"BUTTON", L"按数量自动均分", BS_OWNERDRAW | WS_GROUP, 0, ID_AUTO_RADIO);
+    countLabel_ = create(L"STATIC", L"张数", SS_OWNERDRAW, 0, ID_COUNT_LABEL);
+    countEdit_ = create(L"EDIT", L"3", ES_AUTOHSCROLL | ES_NUMBER | WS_BORDER, 0, ID_COUNT);
+    customRadio_ = create(L"BUTTON", L"自定义时间点", BS_OWNERDRAW, 0, ID_CUSTOM_RADIO);
 
 
-    timeEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, ID_TIME_EDIT);
+    timeEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER, 0, ID_TIME_EDIT);
     addTimeButton_ = create(L"BUTTON", L"添加", BS_OWNERDRAW, 0, ID_ADD_TIME);
     addCurrentButton_ = create(L"BUTTON", L"添加当前位置", BS_OWNERDRAW, 0, ID_ADD_CURRENT);
     previewTimeButton_ = create(L"BUTTON", L"预览", BS_OWNERDRAW, 0, ID_PREVIEW_TIME);
@@ -456,38 +572,54 @@ void App::CreateControls() {
                        0, ID_TIME_LIST);
     batchCaptureButton_ = create(L"BUTTON", L"开始批量截图", BS_OWNERDRAW, 0, ID_CAPTURE_BATCH);
     cancelButton_ = create(L"BUTTON", L"取消", BS_OWNERDRAW, 0, ID_CANCEL);
-    statusLabel_ = create(L"STATIC", L"拖放视频文件，或点击“打开视频”", SS_LEFT | SS_ENDELLIPSIS, 0, ID_STATUS);
+    statusLabel_ = create(L"STATIC", L"拖放视频文件，或点击“打开视频”", SS_OWNERDRAW | SS_ENDELLIPSIS, 0, ID_STATUS);
     progressBar_ = create(PROGRESS_CLASSW, L"", PBS_SMOOTH, 0, ID_PROGRESS);
+
+    SetWindowSubclass(timeline_, &App::TimelineSubclassProc, kTimelineSubclassId,
+                      reinterpret_cast<DWORD_PTR>(this));
+    SetWindowSubclass(progressBar_, &App::ProgressSubclassProc, kProgressSubclassId,
+                      reinterpret_cast<DWORD_PTR>(this));
+    for (HWND combo : {subtitleCombo_, outputModeCombo_, formatCombo_, themeCombo_}) {
+        SetWindowSubclass(combo, &App::ComboBoxSubclassProc, kComboSubclassId,
+                          reinterpret_cast<DWORD_PTR>(this));
+    }
+    for (HWND edit : {outputEdit_, qualityEdit_, countEdit_, timeEdit_}) {
+        SetWindowSubclass(edit, &App::EditSubclassProc, kEditSubclassId,
+                          reinterpret_cast<DWORD_PTR>(this));
+    }
 
     SendMessageW(progressBar_, PBM_SETRANGE32, 0, 100);
     SendMessageW(progressBar_, PBM_SETPOS, 0, 0);
     SendMessageW(timeEdit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"例如 00:25:00.000"));
     SendMessageW(countEdit_, EM_SETLIMITTEXT, 3, 0);
     SendMessageW(qualityEdit_, EM_SETLIMITTEXT, 3, 0);
+    SendMessageW(outputModeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"指定文件夹"));
+    SendMessageW(outputModeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"源视频目录"));
     SendMessageW(formatCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"PNG"));
     SendMessageW(formatCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"JPEG"));
     SendMessageW(formatCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"WebP"));
-    SendMessageW(formatCombo_, CB_SETCURSEL, 0, 0);
+    SendMessageW(themeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"跟随系统"));
+    SendMessageW(themeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"深色"));
+    SendMessageW(themeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"浅色"));
+    SendMessageW(outputModeCombo_, CB_SETCURSEL,
+                 outputMode_ == OutputMode::SourceDirectory ? 1 : 0, 0);
+    SendMessageW(formatCombo_, CB_SETCURSEL,
+                 imageFormat_ == ImageFormat::Jpeg ? 1 : imageFormat_ == ImageFormat::Webp ? 2 : 0, 0);
+    SendMessageW(themeCombo_, CB_SETCURSEL, static_cast<WPARAM>(themeMode_), 0);
 
 
 
     subtitleTracks_.clear();
     RefreshSubtitleTracks();
 
-    SendMessageW(autoRadio_, BM_SETCHECK, BST_CHECKED, 0);
-    SendMessageW(customRadio_, BM_SETCHECK, BST_UNCHECKED, 0);
-
     for (HWND button : buttons_) {
         SetControlFont(button, uiFont_);
     }
     CreateUiFonts();
 
-    outputFolder_ = GetDefaultOutputDir();
-    SetWindowTextW(outputEdit_, outputFolder_.c_str());
-    LoadSettings();
     SetWindowTextW(qualityEdit_, std::to_wstring(quality_).c_str());
     SetWindowTextW(countEdit_, std::to_wstring(autoCount_).c_str());
-    SetWindowTextW(outputEdit_, outputFolder_.c_str());
+    UpdateOutputModeUi();
 
     DragAcceptFiles(hwnd_, TRUE);
     UpdateTabVisibility();
@@ -496,12 +628,123 @@ void App::CreateControls() {
     SetCaptureBusy(false);
 }
 
-void App::ApplyTheme(HWND control) {
+const App::ThemeColors& App::Colors() const {
+    static const ThemeColors dark{
+        RGB(15, 18, 25), RGB(19, 23, 32), RGB(39, 48, 64),
+        RGB(228, 233, 244), RGB(146, 156, 176), RGB(113, 121, 137),
+        RGB(30, 35, 46), RGB(67, 78, 100), RGB(64, 137, 255),
+        RGB(22, 27, 36), RGB(38, 45, 59), RGB(67, 78, 100), RGB(29, 35, 47),
+        RGB(30, 36, 48), RGB(55, 64, 81), RGB(34, 103, 238), RGB(64, 137, 255),
+        RGB(23, 76, 194), RGB(255, 255, 255), RGB(104, 47, 60), RGB(152, 75, 93),
+        RGB(77, 35, 45), RGB(255, 235, 239), RGB(31, 35, 44), RGB(48, 54, 66),
+        RGB(57, 66, 84), RGB(42, 49, 62),
+        D2DColor(RGB(9, 13, 23)), D2DColor(RGB(13, 17, 27)), D2DColor(RGB(7, 8, 12)),
+        D2DColor(RGB(19, 23, 32), 0.96f), D2DColor(RGB(40, 49, 66), 0.92f),
+        D2DColor(RGB(37, 110, 255)),
+    };
+    static const ThemeColors light{
+        RGB(242, 245, 250), RGB(255, 255, 255), RGB(210, 218, 231),
+        RGB(31, 38, 52), RGB(91, 103, 123), RGB(151, 160, 176),
+        RGB(255, 255, 255), RGB(196, 205, 219), RGB(32, 99, 220),
+        RGB(255, 255, 255), RGB(236, 241, 248), RGB(198, 207, 221), RGB(223, 230, 240),
+        RGB(240, 244, 249), RGB(203, 212, 225), RGB(32, 99, 220), RGB(73, 132, 236),
+        RGB(24, 80, 190), RGB(255, 255, 255), RGB(253, 235, 238), RGB(229, 167, 176),
+        RGB(248, 218, 223), RGB(151, 32, 47), RGB(234, 238, 244), RGB(214, 221, 231),
+        RGB(213, 220, 231), RGB(228, 233, 240),
+        D2DColor(RGB(244, 248, 254)), D2DColor(RGB(236, 242, 250)), D2DColor(RGB(248, 250, 253)),
+        D2DColor(RGB(255, 255, 255), 0.97f), D2DColor(RGB(210, 218, 231), 0.90f),
+        D2DColor(RGB(32, 99, 220)),
+    };
+    return darkTheme_ ? dark : light;
+}
+
+bool App::SystemUsesDarkTheme() const {
+    return ReadSystemDarkTheme();
+}
+
+void App::ApplyControlTheme(HWND control) {
     if (!control) {
         return;
     }
-    themedControls_.push_back(control);
-    SetWindowTheme(control, L"DarkMode_Explorer", nullptr);
+    if (std::find(themedControls_.begin(), themedControls_.end(), control) == themedControls_.end()) {
+        themedControls_.push_back(control);
+    }
+    SetWindowTheme(control, L"", L"");
+    if (uiFont_) {
+        SetControlFont(control, uiFont_);
+    }
+    wchar_t className[64]{};
+    if (GetClassNameW(control, className, ARRAYSIZE(className)) > 0 &&
+        _wcsicmp(className, L"Static") == 0) {
+        SetWindowSubclass(control, &App::StaticSubclassProc, kStaticSubclassId,
+                          reinterpret_cast<DWORD_PTR>(this));
+    }
+    COMBOBOXINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetComboBoxInfo(control, &info) && info.hwndList) {
+        SetWindowTheme(info.hwndList, L"", L"");
+    }
+}
+
+void App::ApplyVisualTheme() {
+    if (applyingTheme_) {
+        return;
+    }
+    applyingTheme_ = true;
+    darkTheme_ = themeMode_ == ThemeMode::Dark ||
+                 (themeMode_ == ThemeMode::System && SystemUsesDarkTheme());
+    const ThemeColors& colors = Colors();
+
+    if (backgroundBrush_) DeleteObject(backgroundBrush_);
+    if (inputBrush_) DeleteObject(inputBrush_);
+    if (listBrush_) DeleteObject(listBrush_);
+    if (buttonBrush_) DeleteObject(buttonBrush_);
+    backgroundBrush_ = CreateSolidBrush(colors.window);
+    inputBrush_ = CreateSolidBrush(colors.inputBackground);
+    listBrush_ = CreateSolidBrush(colors.listBackground);
+    buttonBrush_ = CreateSolidBrush(colors.window);
+
+    SafeRelease(backgroundGradient_);
+    SafeRelease(panelBrush_);
+    SafeRelease(panelBorderBrush_);
+    SafeRelease(accentBrush_);
+
+    if (hwnd_) {
+        const BOOL dark = darkTheme_ ? TRUE : FALSE;
+        DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1,
+                              &dark, sizeof(dark));
+        COLORREF caption = darkTheme_ ? RGB(20, 24, 32) : RGB(246, 248, 252);
+        COLORREF text = colors.text;
+        COLORREF border = colors.panelBorder;
+        DwmSetWindowAttribute(hwnd_, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
+        DwmSetWindowAttribute(hwnd_, DWMWA_TEXT_COLOR, &text, sizeof(text));
+        DwmSetWindowAttribute(hwnd_, DWMWA_BORDER_COLOR, &border, sizeof(border));
+    }
+
+    for (HWND control : themedControls_) {
+        ApplyControlTheme(control);
+        InvalidateRect(control, nullptr, TRUE);
+    }
+    UpdateThemeCombo();
+
+    if (progressBar_) {
+        SendMessageW(progressBar_, PBM_SETBKCOLOR, 0, static_cast<LPARAM>(colors.inputBackground));
+        SendMessageW(progressBar_, PBM_SETBARCOLOR, 0, static_cast<LPARAM>(colors.accent));
+    }
+    if (hwnd_) {
+        RedrawWindow(hwnd_, nullptr, nullptr,
+                     RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+    }
+    applyingTheme_ = false;
+}
+
+void App::UpdateThemeCombo() {
+    if (!themeCombo_) {
+        return;
+    }
+    SendMessageW(themeCombo_, CB_SETCURSEL, static_cast<WPARAM>(themeMode_), 0);
+    InvalidateRect(themeCombo_, nullptr, FALSE);
 }
 
 void App::CreateUiFonts() {
@@ -578,7 +821,12 @@ void App::LayoutControls() {
         }
     };
 
-    move(openButton_, width - margin - Scale(120), Scale(13), Scale(120), Scale(34));
+    const int openX = width - margin - Scale(120);
+    const int themeWidth = Scale(112);
+    const int themeX = openX - Scale(12) - themeWidth;
+    move(themeLabel_, themeX - Scale(42), Scale(16), Scale(36), Scale(28));
+    move(themeCombo_, themeX, Scale(16), themeWidth, Scale(142));
+    move(openButton_, openX, Scale(13), Scale(120), Scale(34));
     move(preview_, margin, top, previewWidth, previewHeight);
 
     const int rowY = transportY + Scale(8);
@@ -592,7 +840,9 @@ void App::LayoutControls() {
 
     move(subtitleLabel_, rightX, top + Scale(6), rightWidth, Scale(22));
     move(subtitleCombo_, rightX, top + Scale(28), rightWidth, Scale(250));
-    move(outputLabel_, rightX, top + Scale(68), rightWidth, Scale(22));
+    move(outputLabel_, rightX, top + Scale(68), rightWidth - Scale(120), Scale(22));
+    move(outputModeCombo_, rightX + rightWidth - Scale(112), top + Scale(62),
+         Scale(112), Scale(142));
     move(outputEdit_, rightX, top + Scale(90), rightWidth - Scale(82), Scale(28));
     move(browseButton_, rightX + rightWidth - Scale(74), top + Scale(90), Scale(74), Scale(28));
     move(formatLabel_, rightX, top + Scale(132), Scale(88), Scale(22));
@@ -601,9 +851,11 @@ void App::LayoutControls() {
     move(qualityEdit_, rightX + Scale(188), top + Scale(154), Scale(64), Scale(28));
 
     const int tabY = top + Scale(202);
-    const int tabButtonWidth = (rightWidth - Scale(8)) / 2;
+    const int tabGap = Scale(6);
+    const int tabButtonWidth = (rightWidth - Scale(8) - tabGap) / 2;
     move(tabSingleButton_, rightX + Scale(4), tabY, tabButtonWidth, Scale(34));
-    move(tabBatchButton_, rightX + Scale(4) + tabButtonWidth, tabY, tabButtonWidth, Scale(34));
+    move(tabBatchButton_, rightX + Scale(4) + tabButtonWidth + tabGap, tabY,
+         tabButtonWidth, Scale(34));
 
     const int innerX = rightX + Scale(8);
     const int innerY = tabY + Scale(42);
@@ -650,6 +902,8 @@ void App::UpdateTabVisibility() {
     EnableWindow(addTimeButton_, !autoMode);
     EnableWindow(addCurrentButton_, !autoMode);
     EnableWindow(deleteTimeButton_, !autoMode);
+    InvalidateRect(autoRadio_, nullptr, TRUE);
+    InvalidateRect(customRadio_, nullptr, TRUE);
     UpdateBatchPreviewList();
 }
 
@@ -684,11 +938,12 @@ void App::PaintBackground() {
     if (!renderTarget_) {
         return;
     }
+    const ThemeColors& colors = Colors();
     if (!backgroundGradient_) {
         const D2D1_GRADIENT_STOP stops[] = {
-            {0.0f, Color(0.035f, 0.052f, 0.090f)},
-            {0.55f, Color(0.050f, 0.066f, 0.105f)},
-            {1.0f, Color(0.026f, 0.032f, 0.047f)},
+            {0.0f, colors.gradientStart},
+            {0.55f, colors.gradientMiddle},
+            {1.0f, colors.gradientEnd},
         };
         ID2D1GradientStopCollection* collection = nullptr;
         renderTarget_->CreateGradientStopCollection(stops, ARRAYSIZE(stops), &collection);
@@ -701,14 +956,17 @@ void App::PaintBackground() {
         }
     }
     if (!panelBrush_) {
-        renderTarget_->CreateSolidColorBrush(Color(0.075f, 0.090f, 0.125f, 0.96f), &panelBrush_);
+        renderTarget_->CreateSolidColorBrush(colors.d2dPanel, &panelBrush_);
+    }
+    if (!panelBorderBrush_) {
+        renderTarget_->CreateSolidColorBrush(colors.d2dPanelBorder, &panelBorderBrush_);
     }
     if (!accentBrush_) {
-        renderTarget_->CreateSolidColorBrush(Color(0.145f, 0.430f, 1.0f), &accentBrush_);
+        renderTarget_->CreateSolidColorBrush(colors.d2dAccent, &accentBrush_);
     }
 
     renderTarget_->BeginDraw();
-    renderTarget_->Clear(Color(0.026f, 0.032f, 0.047f));
+    renderTarget_->Clear(D2DColor(colors.window));
     if (backgroundGradient_) {
         renderTarget_->FillRectangle(
             D2D1::RectF(0, 0, static_cast<float>(width), static_cast<float>(height)),
@@ -721,11 +979,13 @@ void App::PaintBackground() {
         const float margin = 18.0f;
         const float rightWidth = 360.0f;
         const float top = 58.0f;
-        renderTarget_->FillRoundedRectangle(
-            D2D1::RoundedRect(
-                D2D1::RectF(widthDip - margin - rightWidth, top, widthDip - margin, heightDip - margin),
-                9.0f, 9.0f),
-            panelBrush_);
+        const D2D1_ROUNDED_RECT panel = D2D1::RoundedRect(
+            D2D1::RectF(widthDip - margin - rightWidth, top, widthDip - margin, heightDip - margin),
+            9.0f, 9.0f);
+        renderTarget_->FillRoundedRectangle(panel, panelBrush_);
+        if (panelBorderBrush_) {
+            renderTarget_->DrawRoundedRectangle(panel, panelBorderBrush_, 1.0f);
+        }
         if (accentBrush_) {
             renderTarget_->FillRoundedRectangle(
                 D2D1::RoundedRect(D2D1::RectF(widthDip - margin - rightWidth, top,
@@ -748,16 +1008,150 @@ void App::PaintBackground() {
     if (result == D2DERR_RECREATE_TARGET) {
         SafeRelease(backgroundGradient_);
         SafeRelease(panelBrush_);
+        SafeRelease(panelBorderBrush_);
         SafeRelease(accentBrush_);
         SafeRelease(renderTarget_);
     }
 }
 
-void App::DrawOwnerButton(const DRAWITEMSTRUCT* item) {
-    if (!item || item->CtlType != ODT_BUTTON) {
+void App::DrawRadioButton(const DRAWITEMSTRUCT* item) {
+    if (!item) {
         return;
     }
+    const ThemeColors& colors = Colors();
+    HDC dc = item->hDC;
+    RECT rect = item->rcItem;
+    const bool disabled = (item->itemState & ODS_DISABLED) != 0 ||
+                          !IsWindowEnabled(item->hwndItem);
+    const bool checked = item->CtlID == ID_AUTO_RADIO ? batchMode_ == BatchMode::Auto
+                                                      : batchMode_ == BatchMode::Custom;
+
+    HBRUSH background = CreateSolidBrush(colors.panel);
+    FillRect(dc, &rect, background);
+    DeleteObject(background);
+
+    const int diameter = Scale(14);
+    const int left = rect.left + Scale(4);
+    const int top = rect.top + (rect.bottom - rect.top - diameter) / 2;
+    RECT circle{left, top, left + diameter, top + diameter};
+    HBRUSH circleBrush = CreateSolidBrush(colors.panel);
+    HPEN circlePen = CreatePen(PS_SOLID, 1,
+                               disabled ? colors.disabledBorder : (checked ? colors.accent : colors.mutedText));
+    HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(dc, circleBrush));
+    HPEN oldPen = static_cast<HPEN>(SelectObject(dc, circlePen));
+    Ellipse(dc, circle.left, circle.top, circle.right, circle.bottom);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(circleBrush);
+    DeleteObject(circlePen);
+
+    if (checked) {
+        const int inset = Scale(4);
+        HBRUSH dotBrush = CreateSolidBrush(disabled ? colors.disabledText : colors.accent);
+        HPEN dotPen = CreatePen(PS_SOLID, 1, disabled ? colors.disabledText : colors.accent);
+        oldBrush = static_cast<HBRUSH>(SelectObject(dc, dotBrush));
+        oldPen = static_cast<HPEN>(SelectObject(dc, dotPen));
+        Ellipse(dc, circle.left + inset, circle.top + inset,
+                circle.right - inset, circle.bottom - inset);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(dotBrush);
+        DeleteObject(dotPen);
+    }
+
+    RECT textRect = rect;
+    textRect.left = circle.right + Scale(7);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, disabled ? colors.disabledText : colors.text);
+    HFONT oldFont = static_cast<HFONT>(SelectObject(dc, uiFont_));
+    const std::wstring label = WindowText(item->hwndItem);
+    DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &textRect,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    SelectObject(dc, oldFont);
+    if ((item->itemState & ODS_FOCUS) != 0) {
+        RECT focus = rect;
+        InflateRect(&focus, -1, -1);
+        DrawFocusRect(dc, &focus);
+    }
+}
+
+void App::DrawOwnerControl(const DRAWITEMSTRUCT* item) {
+    if (!item) {
+        return;
+    }
+    const ThemeColors& colors = Colors();
+    if (item->CtlType == ODT_STATIC) {
+        const bool onPanel = item->hwndItem == subtitleLabel_ || item->hwndItem == outputLabel_ ||
+                             item->hwndItem == formatLabel_ || item->hwndItem == qualityLabel_ ||
+                             item->hwndItem == countLabel_ || item->hwndItem == statusLabel_;
+        HBRUSH background = CreateSolidBrush(onPanel ? colors.panel : colors.window);
+        FillRect(item->hDC, &item->rcItem, background);
+        DeleteObject(background);
+
+        RECT rect = item->rcItem;
+        const std::wstring label = WindowText(item->hwndItem);
+        const UINT flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
+        SetBkMode(item->hDC, TRANSPARENT);
+        SetTextColor(item->hDC, (item->itemState & ODS_DISABLED) != 0
+                                    ? colors.disabledText : colors.text);
+        HFONT oldFont = static_cast<HFONT>(SelectObject(item->hDC, uiFont_));
+        DrawTextW(item->hDC, label.c_str(), static_cast<int>(label.size()), &rect, flags);
+        SelectObject(item->hDC, oldFont);
+        return;
+    }
+    if (item->CtlType == ODT_COMBOBOX || item->CtlType == ODT_LISTBOX) {
+        HDC dc = item->hDC;
+        RECT rect = item->rcItem;
+        const bool selected = (item->itemState & ODS_SELECTED) != 0;
+        const bool disabled = (item->itemState & ODS_DISABLED) != 0 ||
+                              !IsWindowEnabled(item->hwndItem);
+        HBRUSH background = CreateSolidBrush(selected ? colors.accent : colors.listBackground);
+        FillRect(dc, &rect, background);
+        DeleteObject(background);
+
+        std::wstring label;
+        if (item->CtlType == ODT_LISTBOX && item->itemID != static_cast<UINT>(-1)) {
+            wchar_t buffer[1024]{};
+            HWND combo = item->hwndItem;
+            wchar_t className[64]{};
+            if (GetClassNameW(combo, className, ARRAYSIZE(className)) == 0 ||
+                _wcsicmp(className, L"ComboBox") != 0) {
+                if (HWND candidate = GetDlgItem(hwnd_, static_cast<int>(item->CtlID))) {
+                    combo = candidate;
+                }
+            }
+            LRESULT length = SendMessageW(combo, CB_GETLBTEXT,
+                                          static_cast<WPARAM>(item->itemID),
+                                          reinterpret_cast<LPARAM>(buffer));
+            if (length < 0) {
+                length = SendMessageW(item->hwndItem, LB_GETTEXT,
+                                      static_cast<WPARAM>(item->itemID),
+                                      reinterpret_cast<LPARAM>(buffer));
+            }
+            if (length >= 0) {
+                label.assign(buffer, static_cast<size_t>(length));
+            }
+        }
+        rect.left += Scale(7);
+        rect.right -= Scale(7);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, disabled ? colors.disabledText
+                                  : (selected ? colors.accentText : colors.text));
+        HFONT oldFont = static_cast<HFONT>(SelectObject(dc, uiFont_));
+        DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &rect,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        SelectObject(dc, oldFont);
+        return;
+    }
+    if (item->CtlType != ODT_BUTTON) {
+        return;
+    }
+
     const int id = static_cast<int>(item->CtlID);
+    if (id == ID_AUTO_RADIO || id == ID_CUSTOM_RADIO) {
+        DrawRadioButton(item);
+        return;
+    }
     const bool tabButton = id == ID_TAB_SINGLE || id == ID_TAB_BATCH;
     const bool tabActive = (id == ID_TAB_SINGLE && activeTab_ == 0) ||
                            (id == ID_TAB_BATCH && activeTab_ == 1);
@@ -766,26 +1160,29 @@ void App::DrawOwnerButton(const DRAWITEMSTRUCT* item) {
     const bool disabled = (item->itemState & ODS_DISABLED) != 0;
     const bool selected = (item->itemState & ODS_SELECTED) != 0;
 
-    COLORREF background = RGB(38, 45, 59);
-    COLORREF border = RGB(67, 78, 100);
-    COLORREF text = RGB(232, 237, 247);
+    COLORREF background = colors.buttonBackground;
+    COLORREF border = colors.buttonBorder;
+    COLORREF text = colors.text;
     if (tabButton && !tabActive) {
-        background = RGB(30, 36, 48);
-        border = RGB(55, 64, 81);
+        background = colors.tabInactiveBackground;
+        border = colors.tabInactiveBorder;
     } else if (accent) {
-        background = RGB(34, 103, 238);
-        border = RGB(64, 137, 255);
+        background = colors.accent;
+        border = colors.accentBorder;
+        text = colors.accentText;
     }
     if (danger) {
-        background = RGB(104, 47, 60);
-        border = RGB(152, 75, 93);
+        background = colors.dangerBackground;
+        border = colors.dangerBorder;
+        text = colors.dangerText;
     }
     if (disabled) {
-        background = RGB(31, 35, 44);
-        border = RGB(48, 54, 66);
-        text = RGB(113, 121, 137);
+        background = colors.disabledBackground;
+        border = colors.disabledBorder;
+        text = colors.disabledText;
     } else if (selected) {
-        background = accent ? RGB(23, 76, 194) : (danger ? RGB(77, 35, 45) : RGB(29, 35, 47));
+        background = accent ? colors.accentPressed
+                            : (danger ? colors.dangerPressed : colors.buttonPressed);
     }
 
     HDC dc = item->hDC;
@@ -794,7 +1191,7 @@ void App::DrawOwnerButton(const DRAWITEMSTRUCT* item) {
     HPEN pen = CreatePen(PS_SOLID, 1, border);
     HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(dc, brush));
     HPEN oldPen = static_cast<HPEN>(SelectObject(dc, pen));
-    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, 8, 8);
+    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, Scale(8), Scale(8));
     SelectObject(dc, oldBrush);
     SelectObject(dc, oldPen);
     DeleteObject(brush);
@@ -807,11 +1204,348 @@ void App::DrawOwnerButton(const DRAWITEMSTRUCT* item) {
     DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &rect,
               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     SelectObject(dc, oldFont);
-    if (item->itemState & ODS_FOCUS) {
+    if ((item->itemState & ODS_FOCUS) != 0) {
         RECT focus = rect;
         InflateRect(&focus, -3, -3);
         DrawFocusRect(dc, &focus);
     }
+}
+
+LRESULT CALLBACK App::EditSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                       LPARAM lParam, UINT_PTR subclassId,
+                                       DWORD_PTR refData) {
+    (void)subclassId;
+    App* app = reinterpret_cast<App*>(refData);
+    if (!app) {
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+    switch (message) {
+    case WM_NCPAINT:
+        app->DrawEditFrame(hwnd);
+        return 0;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS: {
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+        return result;
+    }
+    default:
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+}
+
+void App::DrawEditFrame(HWND control) {
+    const ThemeColors& colors = Colors();
+    HDC dc = GetWindowDC(control);
+    if (!dc) {
+        return;
+    }
+    RECT rect{};
+    GetWindowRect(control, &rect);
+    OffsetRect(&rect, -rect.left, -rect.top);
+    HBRUSH brush = CreateSolidBrush(GetFocus() == control ? colors.inputFocusBorder : colors.inputBorder);
+    FillRect(dc, &rect, brush);
+    DeleteObject(brush);
+    ReleaseDC(control, dc);
+}
+
+LRESULT CALLBACK App::StaticSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                         LPARAM lParam, UINT_PTR subclassId,
+                                         DWORD_PTR refData) {
+    (void)subclassId;
+    App* app = reinterpret_cast<App*>(refData);
+    if (!app) {
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+    switch (message) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        app->PaintStatic(hwnd);
+        return 0;
+    default:
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+}
+
+void App::PaintStatic(HWND control) {
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(control, &paint);
+    RECT client{};
+    GetClientRect(control, &client);
+    const ThemeColors& colors = Colors();
+    const bool onPanel = control == subtitleLabel_ || control == outputLabel_ ||
+                         control == formatLabel_ || control == qualityLabel_ ||
+                         control == countLabel_ || control == statusLabel_;
+    HBRUSH background = CreateSolidBrush(onPanel ? colors.panel : colors.window);
+    FillRect(dc, &client, background);
+    DeleteObject(background);
+
+    const std::wstring text = WindowText(control);
+    const UINT flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, IsWindowEnabled(control) ? colors.text : colors.disabledText);
+    HFONT oldFont = static_cast<HFONT>(SelectObject(dc, uiFont_));
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &client, flags);
+    SelectObject(dc, oldFont);
+    EndPaint(control, &paint);
+}
+
+LRESULT CALLBACK App::ComboBoxSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                           LPARAM lParam, UINT_PTR subclassId,
+                                           DWORD_PTR refData) {
+    (void)subclassId;
+    App* app = reinterpret_cast<App*>(refData);
+    if (!app) {
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+    switch (message) {
+    case WM_NCPAINT:
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        app->PaintComboBox(hwnd);
+        return 0;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_ENABLE: {
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return result;
+    }
+    default:
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+}
+
+void App::PaintComboBox(HWND control) {
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(control, &paint);
+    COMBOBOXINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetComboBoxInfo(control, &info)) {
+        EndPaint(control, &paint);
+        return;
+    }
+    const ThemeColors& colors = Colors();
+    RECT frame{};
+    UnionRect(&frame, &info.rcItem, &info.rcButton);
+    InflateRect(&frame, -1, -1);
+    if (frame.right <= frame.left || frame.bottom <= frame.top) {
+        EndPaint(control, &paint);
+        return;
+    }
+
+    const bool enabled = IsWindowEnabled(control);
+    const bool focused = GetFocus() == control;
+    const COLORREF border = focused ? colors.inputFocusBorder : colors.inputBorder;
+    HBRUSH background = CreateSolidBrush(colors.inputBackground);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(dc, background));
+    HPEN oldPen = static_cast<HPEN>(SelectObject(dc, pen));
+    RoundRect(dc, frame.left, frame.top, frame.right, frame.bottom, Scale(6), Scale(6));
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(background);
+    DeleteObject(pen);
+
+    if (info.rcButton.right > info.rcButton.left) {
+        HPEN separator = CreatePen(PS_SOLID, 1, colors.inputBorder);
+        oldPen = static_cast<HPEN>(SelectObject(dc, separator));
+        const int x = info.rcButton.left;
+        MoveToEx(dc, x, frame.top + Scale(4), nullptr);
+        LineTo(dc, x, frame.bottom - Scale(4));
+        SelectObject(dc, oldPen);
+        DeleteObject(separator);
+
+        const int cx = (info.rcButton.left + info.rcButton.right) / 2;
+        const int cy = (info.rcButton.top + info.rcButton.bottom) / 2;
+        const int half = Scale(4);
+        HPEN arrow = CreatePen(PS_SOLID, std::max(1, Scale(2)),
+                               enabled ? colors.mutedText : colors.disabledText);
+        oldPen = static_cast<HPEN>(SelectObject(dc, arrow));
+        POINT points[] = {{cx - half, cy - Scale(2)}, {cx, cy + Scale(2)},
+                          {cx + half, cy - Scale(2)}};
+        Polyline(dc, points, ARRAYSIZE(points));
+        SelectObject(dc, oldPen);
+        DeleteObject(arrow);
+    }
+
+    const LRESULT selection = SendMessageW(control, CB_GETCURSEL, 0, 0);
+    std::wstring label;
+    if (selection >= 0) {
+        wchar_t buffer[1024]{};
+        const LRESULT length = SendMessageW(control, CB_GETLBTEXT,
+                                            static_cast<WPARAM>(selection),
+                                            reinterpret_cast<LPARAM>(buffer));
+        if (length >= 0) {
+            label.assign(buffer, static_cast<size_t>(length));
+        }
+    }
+    RECT textRect = info.rcItem;
+    textRect.left += Scale(7);
+    textRect.right = std::min(textRect.right, info.rcButton.left) - Scale(5);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, enabled ? colors.text : colors.disabledText);
+    HFONT oldFont = static_cast<HFONT>(SelectObject(dc, uiFont_));
+    DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &textRect,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    SelectObject(dc, oldFont);
+    EndPaint(control, &paint);
+}
+
+LRESULT CALLBACK App::TimelineSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                           LPARAM lParam, UINT_PTR subclassId,
+                                           DWORD_PTR refData) {
+    (void)subclassId;
+    App* app = reinterpret_cast<App*>(refData);
+    if (!app) {
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+    switch (message) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        app->PaintTimeline(hwnd);
+        return 0;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_ENABLE: {
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return result;
+    }
+    default:
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+}
+
+void App::PaintTimeline(HWND control) {
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(control, &paint);
+    RECT client{};
+    GetClientRect(control, &client);
+    const ThemeColors& colors = Colors();
+    HBRUSH background = CreateSolidBrush(colors.window);
+    FillRect(dc, &client, background);
+    DeleteObject(background);
+
+    const int margin = Scale(9);
+    const int trackHeight = Scale(5);
+    const int centerY = (client.top + client.bottom) / 2;
+    const int left = client.left + margin;
+    const int right = client.right - margin;
+    const int top = centerY - trackHeight / 2;
+    const int bottom = top + trackHeight;
+    const bool enabled = IsWindowEnabled(control);
+    const int minimum = static_cast<int>(SendMessageW(control, TBM_GETRANGEMIN, 0, 0));
+    const int maximum = static_cast<int>(SendMessageW(control, TBM_GETRANGEMAX, 0, 0));
+    const int position = static_cast<int>(SendMessageW(control, TBM_GETPOS, 0, 0));
+    const double ratio = maximum > minimum
+        ? std::clamp(static_cast<double>(position - minimum) / (maximum - minimum), 0.0, 1.0)
+        : 0.0;
+    const int thumbX = left + static_cast<int>((right - left) * ratio);
+
+    auto paintBar = [&](int barLeft, int barRight, COLORREF color) {
+        if (barRight <= barLeft) return;
+        HBRUSH brush = CreateSolidBrush(color);
+        HPEN pen = CreatePen(PS_SOLID, 1, color);
+        HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(dc, brush));
+        HPEN oldPen = static_cast<HPEN>(SelectObject(dc, pen));
+        RoundRect(dc, barLeft, top, barRight, bottom, trackHeight, trackHeight);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(brush);
+        DeleteObject(pen);
+    };
+    paintBar(left, right, enabled ? colors.trackBackground : colors.trackDisabled);
+    paintBar(left, thumbX, enabled ? colors.accent : colors.disabledBorder);
+
+    const int thumbSize = Scale(16);
+    const int thumbTop = centerY - thumbSize / 2;
+    HBRUSH thumbBrush = CreateSolidBrush(enabled ? colors.accent : colors.disabledBorder);
+    HPEN thumbPen = CreatePen(PS_SOLID, std::max(1, Scale(2)), colors.panel);
+    HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(dc, thumbBrush));
+    HPEN oldPen = static_cast<HPEN>(SelectObject(dc, thumbPen));
+    Ellipse(dc, thumbX - thumbSize / 2, thumbTop,
+            thumbX + thumbSize / 2, thumbTop + thumbSize);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(thumbBrush);
+    DeleteObject(thumbPen);
+
+    if (GetFocus() == control) {
+        RECT focus = client;
+        InflateRect(&focus, -1, -1);
+        DrawFocusRect(dc, &focus);
+    }
+    EndPaint(control, &paint);
+}
+
+LRESULT CALLBACK App::ProgressSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                           LPARAM lParam, UINT_PTR subclassId,
+                                           DWORD_PTR refData) {
+    (void)subclassId;
+    App* app = reinterpret_cast<App*>(refData);
+    if (!app) {
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+    switch (message) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        app->PaintProgressBar(hwnd);
+        return 0;
+    case WM_ENABLE:
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    default:
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+}
+
+void App::PaintProgressBar(HWND control) {
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(control, &paint);
+    RECT client{};
+    GetClientRect(control, &client);
+    const ThemeColors& colors = Colors();
+    HBRUSH background = CreateSolidBrush(colors.panel);
+    FillRect(dc, &client, background);
+    DeleteObject(background);
+
+    const int radius = std::max(1L, client.bottom - client.top);
+    HBRUSH track = CreateSolidBrush(colors.trackBackground);
+    HPEN trackPen = CreatePen(PS_SOLID, 1, colors.inputBorder);
+    HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(dc, track));
+    HPEN oldPen = static_cast<HPEN>(SelectObject(dc, trackPen));
+    RoundRect(dc, client.left, client.top, client.right, client.bottom, radius, radius);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(track);
+    DeleteObject(trackPen);
+
+    PBRANGE range{};
+    SendMessageW(control, PBM_GETRANGE, FALSE, reinterpret_cast<LPARAM>(&range));
+    const int position = static_cast<int>(SendMessageW(control, PBM_GETPOS, 0, 0));
+    const double ratio = range.iHigh > range.iLow
+        ? std::clamp(static_cast<double>(position - range.iLow) /
+                         static_cast<double>(range.iHigh - range.iLow), 0.0, 1.0)
+        : 0.0;
+    if (ratio > 0.0) {
+        const int fillRight = client.left + std::max(1L, static_cast<long>(client.right * ratio));
+        HBRUSH fill = CreateSolidBrush(colors.accent);
+        HPEN fillPen = CreatePen(PS_SOLID, 1, colors.accent);
+        oldBrush = static_cast<HBRUSH>(SelectObject(dc, fill));
+        oldPen = static_cast<HPEN>(SelectObject(dc, fillPen));
+        RoundRect(dc, client.left, client.top, fillRight, client.bottom, radius, radius);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(fill);
+        DeleteObject(fillPen);
+    }
+    EndPaint(control, &paint);
 }
 bool App::EnsurePlayer() {
     if (mpv_) {
@@ -1001,6 +1735,9 @@ void App::ShowOpenDialog() {
 }
 
 void App::ShowOutputFolderDialog() {
+    if (outputMode_ == OutputMode::SourceDirectory) {
+        return;
+    }
     IFileOpenDialog* dialog = nullptr;
     const HRESULT created = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                              IID_PPV_ARGS(&dialog));
@@ -1018,7 +1755,7 @@ void App::ShowOutputFolderDialog() {
             PWSTR path = nullptr;
             if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
                 outputFolder_ = path;
-                SetWindowTextW(outputEdit_, outputFolder_.c_str());
+                UpdateOutputModeUi();
                 SaveSettings();
                 CoTaskMemFree(path);
             }
@@ -1043,6 +1780,7 @@ void App::OpenVideo(const std::wstring& path) {
     if (currentVideoStem_.empty()) {
         currentVideoStem_ = std::filesystem::path(path).filename().wstring();
     }
+    UpdateOutputModeUi();
     fileLoaded_ = false;
     duration_ = 0.0;
     currentTime_ = 0.0;
@@ -1321,9 +2059,27 @@ void App::OnCommand(int id, int notificationCode, HWND control) {
             ToggleMute();
         }
         break;
+    case ID_THEME:
+        if (notificationCode == CBN_SELCHANGE || notificationCode == CBN_SELENDOK) {
+            const int selection = static_cast<int>(SendMessageW(themeCombo_, CB_GETCURSEL, 0, 0));
+            themeMode_ = selection == 1 ? ThemeMode::Dark
+                       : selection == 2 ? ThemeMode::Light : ThemeMode::System;
+            ApplyVisualTheme();
+            SaveSettings();
+        }
+        break;
     case ID_SUBTITLE:
-        if (notificationCode == CBN_SELCHANGE) {
+        if (notificationCode == CBN_SELCHANGE || notificationCode == CBN_SELENDOK) {
             ApplySubtitleSelection();
+        }
+        break;
+    case ID_OUTPUT_MODE:
+        if (notificationCode == CBN_SELCHANGE || notificationCode == CBN_SELENDOK) {
+            const int selection = static_cast<int>(SendMessageW(outputModeCombo_, CB_GETCURSEL, 0, 0));
+            outputMode_ = selection == 1 ? OutputMode::SourceDirectory
+                                         : OutputMode::CustomDirectory;
+            UpdateOutputModeUi();
+            SaveSettings();
         }
         break;
     case ID_BROWSE:
@@ -1346,7 +2102,7 @@ void App::OnCommand(int id, int notificationCode, HWND control) {
         }
         break;
     case ID_FORMAT:
-        if (notificationCode == CBN_SELCHANGE) {
+        if (notificationCode == CBN_SELCHANGE || notificationCode == CBN_SELENDOK) {
             const int selection = static_cast<int>(SendMessageW(formatCombo_, CB_GETCURSEL, 0, 0));
             imageFormat_ = selection == 1 ? ImageFormat::Jpeg
                          : selection == 2 ? ImageFormat::Webp : ImageFormat::Png;
@@ -1372,8 +2128,8 @@ void App::OnCommand(int id, int notificationCode, HWND control) {
     case ID_AUTO_RADIO:
         if (notificationCode == BN_CLICKED) {
             batchMode_ = BatchMode::Auto;
-            SendMessageW(autoRadio_, BM_SETCHECK, BST_CHECKED, 0);
-            SendMessageW(customRadio_, BM_SETCHECK, BST_UNCHECKED, 0);
+            InvalidateRect(autoRadio_, nullptr, TRUE);
+            InvalidateRect(customRadio_, nullptr, TRUE);
             UpdateTabVisibility();
             SaveSettings();
         }
@@ -1381,8 +2137,8 @@ void App::OnCommand(int id, int notificationCode, HWND control) {
     case ID_CUSTOM_RADIO:
         if (notificationCode == BN_CLICKED) {
             batchMode_ = BatchMode::Custom;
-            SendMessageW(autoRadio_, BM_SETCHECK, BST_UNCHECKED, 0);
-            SendMessageW(customRadio_, BM_SETCHECK, BST_CHECKED, 0);
+            InvalidateRect(autoRadio_, nullptr, TRUE);
+            InvalidateRect(customRadio_, nullptr, TRUE);
             UpdateTabVisibility();
             SaveSettings();
         }
@@ -1494,6 +2250,8 @@ void App::LoadSettings() {
     const std::wstring path = SettingsPath();
     outputFolder_ = GetDefaultOutputDir();
     imageFormat_ = ImageFormat::Png;
+    themeMode_ = ThemeMode::System;
+    outputMode_ = OutputMode::CustomDirectory;
     quality_ = 92;
     autoCount_ = 3;
     batchMode_ = BatchMode::Auto;
@@ -1523,28 +2281,33 @@ void App::LoadSettings() {
             try { autoCount_ = std::stoi(value); } catch (...) {}
         } else if (key == "batchMode") {
             batchMode_ = value == "1" ? BatchMode::Custom : BatchMode::Auto;
+        } else if (key == "theme") {
+            themeMode_ = ThemeModeFromSettingValue(value);
+        } else if (key == "outputMode") {
+            outputMode_ = OutputModeFromSettingValue(value);
         }
     }
     quality_ = std::clamp(quality_, 1, 100);
     autoCount_ = std::clamp(autoCount_, 1, 999);
 
-    if (outputEdit_) SetWindowTextW(outputEdit_, outputFolder_.c_str());
+    if (outputModeCombo_) {
+        SendMessageW(outputModeCombo_, CB_SETCURSEL,
+                     outputMode_ == OutputMode::SourceDirectory ? 1 : 0, 0);
+    }
     if (formatCombo_) {
         SendMessageW(formatCombo_, CB_SETCURSEL,
                      imageFormat_ == ImageFormat::Jpeg ? 1 : imageFormat_ == ImageFormat::Webp ? 2 : 0, 0);
     }
     if (qualityEdit_) SetWindowTextW(qualityEdit_, std::to_wstring(quality_).c_str());
     if (countEdit_) SetWindowTextW(countEdit_, std::to_wstring(autoCount_).c_str());
-    if (autoRadio_ && customRadio_) {
-        SendMessageW(autoRadio_, BM_SETCHECK, batchMode_ == BatchMode::Auto ? BST_CHECKED : BST_UNCHECKED, 0);
-        SendMessageW(customRadio_, BM_SETCHECK, batchMode_ == BatchMode::Custom ? BST_CHECKED : BST_UNCHECKED, 0);
-    }
+    UpdateOutputModeUi();
+    UpdateThemeCombo();
 }
 
 void App::SaveSettings() {
     const std::wstring path = SettingsPath();
     EnsureDirectory(std::filesystem::path(path).parent_path().wstring());
-    SetWindowTextW(outputEdit_, outputFolder_.c_str());
+    UpdateOutputModeUi();
 
     std::ostringstream output;
     output << "outputFolder=" << NarrowUtf8(outputFolder_) << "\n";
@@ -1552,6 +2315,8 @@ void App::SaveSettings() {
     output << "quality=" << quality_ << "\n";
     output << "autoCount=" << autoCount_ << "\n";
     output << "batchMode=" << (batchMode_ == BatchMode::Custom ? 1 : 0) << "\n";
+    output << "theme=" << ThemeModeSettingValue(themeMode_) << "\n";
+    output << "outputMode=" << OutputModeSettingValue(outputMode_) << "\n";
 
     const std::wstring tempPath = path + L".tmp";
     {
@@ -1592,6 +2357,27 @@ ImageFormat App::CurrentImageFormat() const {
         return ImageFormat::Webp;
     }
     return ImageFormat::Png;
+}
+
+std::wstring App::CurrentOutputFolder() const {
+    if (outputMode_ == OutputMode::SourceDirectory) {
+        return ContainingDirectory(currentVideoPath_);
+    }
+    return outputFolder_;
+}
+
+void App::UpdateOutputModeUi() {
+    if (!outputEdit_) {
+        return;
+    }
+    const bool source = outputMode_ == OutputMode::SourceDirectory;
+    std::wstring display = CurrentOutputFolder();
+    if (source && display.empty()) {
+        display = L"选择视频后使用源视频目录";
+    }
+    SetWindowTextW(outputEdit_, display.c_str());
+    EnableWindow(browseButton_, !captureRunning_.load() && !source);
+    InvalidateRect(outputEdit_, nullptr, TRUE);
 }
 
 std::vector<double> App::CurrentBatchTimes() const {
@@ -1737,16 +2523,22 @@ void App::StartCapture(std::vector<double> times, const std::wstring& mode, int 
         SetStatus(L"没有可截取的时间点", true);
         return;
     }
-    if (outputFolder_.empty()) {
-        outputFolder_ = GetDefaultOutputDir();
+    const std::wstring targetFolder = CurrentOutputFolder();
+    if (targetFolder.empty()) {
+        SetStatus(outputMode_ == OutputMode::SourceDirectory
+                      ? L"无法确定源视频所在目录，请重新打开视频"
+                      : L"请选择输出文件夹", true);
+        return;
     }
-    if (!EnsureDirectory(outputFolder_)) {
-        SetStatus(L"无法创建输出文件夹：" + outputFolder_, true);
-        ShowOutputFolderDialog();
+    if (!EnsureDirectory(targetFolder)) {
+        SetStatus(L"无法创建输出文件夹：" + targetFolder, true);
+        if (outputMode_ == OutputMode::CustomDirectory) {
+            ShowOutputFolderDialog();
+        }
         return;
     }
 
-    captureOutputFolder_ = outputFolder_;
+    captureOutputFolder_ = targetFolder;
     captureVideoStem_ = currentVideoStem_;
     captureImageFormat_ = CurrentImageFormat();
     captureQuality_ = CurrentQuality();
@@ -1945,7 +2737,8 @@ void App::SetCaptureBusy(bool busy) {
     EnableWindow(muteButton_, !running && fileLoaded_);
     EnableWindow(timeline_, !running && fileLoaded_);
     EnableWindow(subtitleCombo_, !running && fileLoaded_ && !subtitleTracks_.empty());
-    EnableWindow(browseButton_, !running);
+    EnableWindow(outputModeCombo_, !running);
+    EnableWindow(browseButton_, !running && outputMode_ == OutputMode::CustomDirectory);
     EnableWindow(formatCombo_, !running);
     EnableWindow(qualityEdit_, !running);
     EnableWindow(tabSingleButton_, !running);

@@ -12,6 +12,17 @@ enum class ImageFormat {
     Webp,
 };
 
+enum class ThemeMode {
+    System,
+    Dark,
+    Light,
+};
+
+enum class OutputMode {
+    CustomDirectory,
+    SourceDirectory,
+};
+
 struct SubtitleTrack {
     int64_t id = 0;
     std::wstring language;
@@ -33,6 +44,11 @@ std::wstring SanitizeFilename(std::wstring_view value);
 std::wstring ExtensionForFormat(ImageFormat format);
 const wchar_t* DisplayNameForFormat(ImageFormat format);
 ImageFormat FormatFromDisplayName(std::wstring_view value);
+const char* ThemeModeSettingValue(ThemeMode mode);
+ThemeMode ThemeModeFromSettingValue(std::string_view value);
+const char* OutputModeSettingValue(OutputMode mode);
+OutputMode OutputModeFromSettingValue(std::string_view value);
+std::wstring ContainingDirectory(std::wstring_view filePath);
 
 bool EnsureDirectory(const std::wstring& path);
 std::wstring GetLocalAppDataDir();
