@@ -21,12 +21,12 @@ BEGIN
     BEGIN
         BLOCK "080404B0"
         BEGIN
-            VALUE "CompanyName", "VideoAutoScreenshot"
-            VALUE "FileDescription", "原生视频自动截图工具"
+            VALUE "CompanyName", "FrameGrab"
+            VALUE "FileDescription", "帧取 FrameGrab - 原生视频截帧工具"
             VALUE "FileVersion", "1.0.0"
-            VALUE "InternalName", "VideoAutoScreenshot"
-            VALUE "OriginalFilename", "VideoAutoScreenshot.exe"
-            VALUE "ProductName", "视频自动截图"
+            VALUE "InternalName", "FrameGrab"
+            VALUE "OriginalFilename", "FrameGrab.exe"
+            VALUE "ProductName", "帧取 FrameGrab"
             VALUE "ProductVersion", "1.0.0"
         END
     END

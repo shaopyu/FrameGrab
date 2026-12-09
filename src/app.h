@@ -235,10 +235,3 @@ private:
 
     UINT_PTR timerId_ = 1;
 };
-
-
-
-
-
-
-

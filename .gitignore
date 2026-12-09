@@ -4,7 +4,7 @@ dist/
 release/portable/
 release/*.zip
 release/*.msi
-release/*.log
+release/*.log`nrelease/*.wixpdb
 third_party/libmpv/*.zip
 third_party/libmpv/extract/libmpv-2-stripped.dll
 tools/
@@ -15,3 +15,4 @@ testdata/
 *.pdb
 .vs/
 .vscode/
+third_party/
