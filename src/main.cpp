@@ -22,7 +22,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(comResult) && comResult != RPC_E_CHANGED_MODE) {
-        MessageBoxW(nullptr, L"COM 初始化失败，无法启动应用。", L"视频自动截图", MB_ICONERROR | MB_OK);
+        MessageBoxW(nullptr, L"COM 初始化失败，无法启动应用。", L"帧取 FrameGrab", MB_ICONERROR | MB_OK);
         return 1;
     }
 
@@ -43,5 +43,3 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     }
     return result;
 }
-
-

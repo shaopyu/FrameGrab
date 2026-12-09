@@ -261,10 +261,10 @@ std::wstring GetLocalAppDataDir() {
 std::wstring GetDefaultOutputDir() {
     const std::wstring pictures = GetKnownFolder(FOLDERID_Pictures);
     if (!pictures.empty()) {
-        return JoinPath(pictures, L"VideoAutoScreenshot");
+        return JoinPath(pictures, L"FrameGrab");
     }
     const std::wstring profile = GetKnownFolder(FOLDERID_Profile);
-    return profile.empty() ? L"VideoAutoScreenshot" : JoinPath(profile, L"Pictures\\VideoAutoScreenshot");
+    return profile.empty() ? L"FrameGrab" : JoinPath(profile, L"Pictures\\FrameGrab");
 }
 
 std::wstring GetExecutableDir() {
@@ -332,4 +332,3 @@ std::wstring MakeCapturePath(
     }
     return candidate;
 }
-

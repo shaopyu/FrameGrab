@@ -29,9 +29,9 @@
 #endif
 
 namespace {
-constexpr wchar_t kWindowClass[] = L"VideoAutoScreenshot.MainWindow";
-constexpr wchar_t kWindowTitle[] = L"视频自动截图";
-constexpr wchar_t kPreviewClass[] = L"VideoAutoScreenshot.Preview";
+constexpr wchar_t kWindowClass[] = L"FrameGrab.MainWindow";
+constexpr wchar_t kWindowTitle[] = L"帧取 FrameGrab";
+constexpr wchar_t kPreviewClass[] = L"FrameGrab.Preview";
 constexpr COLORREF kBackgroundColor = RGB(15, 18, 25);
 constexpr COLORREF kTextColor = RGB(228, 233, 244);
 constexpr COLORREF kMutedTextColor = RGB(146, 156, 176);
@@ -734,7 +734,7 @@ void App::PaintBackground() {
         }
     }
     if (titleFormat_ && accentBrush_) {
-        const std::wstring title = L"视频自动截图";
+        const std::wstring title = L"帧取";
         renderTarget_->DrawTextW(title.c_str(), static_cast<UINT32>(title.size()), titleFormat_,
                                  D2D1::RectF(18, 8, 460, 38), accentBrush_);
     }
@@ -1034,7 +1034,7 @@ void App::OpenVideo(const std::wstring& path) {
     }
     if (!EnsurePlayer()) {
         MessageBoxW(hwnd_, L"libmpv 初始化失败，请确认 libmpv-2.dll 与程序位于同一目录。",
-                    L"视频自动截图", MB_ICONERROR | MB_OK);
+                    L"帧取 FrameGrab", MB_ICONERROR | MB_OK);
         return;
     }
 
@@ -1487,7 +1487,7 @@ void App::SetStatus(const std::wstring& text, bool error) {
 }
 
 std::wstring App::SettingsPath() const {
-    return JoinPath(JoinPath(GetLocalAppDataDir(), L"VideoAutoScreenshot"), L"settings.ini");
+    return JoinPath(JoinPath(GetLocalAppDataDir(), L"FrameGrab"), L"settings.ini");
 }
 
 void App::LoadSettings() {
@@ -1967,18 +1967,3 @@ void App::SetCaptureBusy(bool busy) {
         UpdatePlaybackUi();
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
