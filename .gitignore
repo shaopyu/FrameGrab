@@ -1,0 +1,17 @@
+build/
+build-*/
+dist/
+release/portable/
+release/*.zip
+release/*.msi
+release/*.log
+third_party/libmpv/*.zip
+third_party/libmpv/extract/libmpv-2-stripped.dll
+tools/
+wix-cli-x64/
+testdata/
+*.o
+*.obj
+*.pdb
+.vs/
+.vscode/

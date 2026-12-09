@@ -1,0 +1,51 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="视频自动截图（当前用户）"
+           Language="2052" Version="1.0.0.0"
+           Manufacturer="VideoAutoScreenshot"
+           UpgradeCode="B3EB1F92-E2AE-4A3A-B60C-8B63A0F2D7A1"
+           Scope="perUser" Compressed="yes" ProductCode="*">
+    <MajorUpgrade DowngradeErrorMessage="已安装较新版本的视频自动截图。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="AppIcon" SourceFile="$(var.PayloadDir)\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="VideoAutoScreenshot" />
+      </Directory>
+    </StandardDirectory>
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="ApplicationExeComponent" Guid="*">
+        <File Id="ApplicationExe" Source="$(var.PayloadDir)\VideoAutoScreenshot.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="LibmpvComponent" Guid="*">
+        <File Id="Libmpv" Source="$(var.PayloadDir)\libmpv-2.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="LgplLicenseComponent" Guid="*">
+        <File Id="LgplLicense" Source="$(var.PayloadDir)\LICENSE.LGPL" KeyPath="yes" />
+      </Component>
+      <Component Id="ReadmeComponent" Guid="*">
+        <File Id="Readme" Source="$(var.PayloadDir)\README.md" KeyPath="yes" />
+      </Component>
+      <Component Id="ThirdPartyComponent" Guid="*">
+        <File Id="ThirdParty" Source="$(var.PayloadDir)\THIRD_PARTY_NOTICES.md" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="StartMenuLink" Name="视频自动截图"
+                  Description="原生视频自动截图工具"
+                  Target="[INSTALLFOLDER]VideoAutoScreenshot.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\VideoAutoScreenshot" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="MainFeature" Title="视频自动截图" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>
+
+
