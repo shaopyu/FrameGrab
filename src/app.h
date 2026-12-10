@@ -94,7 +94,7 @@ private:
     void PaintComboBox(HWND control);
     void PaintStatic(HWND control);
     void DrawControlFrame(HWND control);
-    void DrawInputBorder(HWND control);
+    void CenterEditText(HWND control);
     void DrawOwnerControl(const DRAWITEMSTRUCT* item);
     void DrawRadioButton(const DRAWITEMSTRUCT* item);
 
@@ -116,6 +116,7 @@ private:
 
     void OnCommand(int id, int notificationCode, HWND control);
     void OnNotify(const NMHDR* header);
+    void SeekTimelineFromX(int x, bool exact);
     void OnTimelineScroll(int code);
     void OnDropFiles(HDROP drop);
     void OnFileLoaded();
@@ -228,7 +229,6 @@ private:
     ID2D1SolidColorBrush* panelBorderBrush_ = nullptr;
     ID2D1SolidColorBrush* accentBrush_ = nullptr;
     IDWriteTextFormat* titleFormat_ = nullptr;
-    IDWriteTextFormat* subtitleFormat_ = nullptr;
 
     mpv_handle* mpv_ = nullptr;
     std::atomic<bool> eventThreadRunning_{false};

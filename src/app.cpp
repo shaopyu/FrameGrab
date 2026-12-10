@@ -84,6 +84,10 @@ constexpr UINT_PTR kComboSubclassId = 3;
 constexpr UINT_PTR kEditSubclassId = 4;
 constexpr UINT_PTR kStaticSubclassId = 5;
 
+constexpr DWORD kComboControlStyle = CBS_DROPDOWNLIST | WS_VSCROLL | WS_BORDER;
+// Single-line EDIT controls top-align text; use a multiline control with a centered format rect.
+constexpr DWORD kCenteredEditStyle = ES_MULTILINE | ES_AUTOHSCROLL | ES_NOHIDESEL | WS_BORDER;
+
 bool ReadSystemDarkTheme() {
     DWORD lightTheme = 1;
     DWORD size = sizeof(lightTheme);
@@ -207,7 +211,6 @@ App::~App() {
     SafeRelease(accentBrush_);
     SafeRelease(renderTarget_);
     SafeRelease(titleFormat_);
-    SafeRelease(subtitleFormat_);
     SafeRelease(d2dFactory_);
     SafeRelease(dwriteFactory_);
 
@@ -523,35 +526,28 @@ void App::CreateControls() {
         return control;
     };
 
-    preview_ = create(kPreviewClass, L"", WS_CLIPSIBLINGS, WS_EX_CLIENTEDGE, 0);
+    preview_ = create(kPreviewClass, L"", WS_CLIPSIBLINGS, 0, 0);
     openButton_ = create(L"BUTTON", L"打开视频", BS_OWNERDRAW, 0, ID_OPEN);
     playButton_ = create(L"BUTTON", L"播放", BS_OWNERDRAW, 0, ID_PLAY);
     backButton_ = create(L"BUTTON", L"-5 秒", BS_OWNERDRAW, 0, ID_BACK);
     forwardButton_ = create(L"BUTTON", L"+5 秒", BS_OWNERDRAW, 0, ID_FORWARD);
     muteButton_ = create(L"BUTTON", L"静音", BS_OWNERDRAW, 0, ID_MUTE);
     themeLabel_ = create(L"STATIC", L"主题", SS_OWNERDRAW | SS_CENTERIMAGE, 0, ID_THEME_LABEL);
-    themeCombo_ = create(L"COMBOBOX", L"",
-                         CBS_DROPDOWNLIST | WS_VSCROLL,
-                         0, ID_THEME);
+    themeCombo_ = create(L"COMBOBOX", L"", kComboControlStyle, 0, ID_THEME);
 
     timeLabel_ = create(L"STATIC", L"00:00:00 / 00:00:00", SS_OWNERDRAW | SS_CENTERIMAGE, 0, 0);
     timeline_ = create(TRACKBAR_CLASSW, L"", TBS_NOTICKS | TBS_HORZ, 0, ID_TIMELINE);
 
     subtitleLabel_ = create(L"STATIC", L"内嵌字幕", SS_OWNERDRAW, 0, ID_SUBTITLE_LABEL);
-    subtitleCombo_ = create(L"COMBOBOX", L"",
-                            CBS_DROPDOWNLIST | WS_VSCROLL,
-                            0, ID_SUBTITLE);
+    subtitleCombo_ = create(L"COMBOBOX", L"", kComboControlStyle, 0, ID_SUBTITLE);
     outputLabel_ = create(L"STATIC", L"输出文件夹", SS_OWNERDRAW, 0, ID_OUTPUT_LABEL);
-    outputModeCombo_ = create(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL,
-                              0, ID_OUTPUT_MODE);
-    outputEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY, 0, ID_OUTPUT_EDIT);
+    outputModeCombo_ = create(L"COMBOBOX", L"", kComboControlStyle, 0, ID_OUTPUT_MODE);
+    outputEdit_ = create(L"EDIT", L"", kCenteredEditStyle | ES_READONLY, 0, ID_OUTPUT_EDIT);
     browseButton_ = create(L"BUTTON", L"选择", BS_OWNERDRAW, 0, ID_BROWSE);
     formatLabel_ = create(L"STATIC", L"图片格式", SS_OWNERDRAW, 0, ID_FORMAT_LABEL);
-    formatCombo_ = create(L"COMBOBOX", L"",
-                          CBS_DROPDOWNLIST | WS_VSCROLL,
-                          0, ID_FORMAT);
+    formatCombo_ = create(L"COMBOBOX", L"", kComboControlStyle, 0, ID_FORMAT);
     qualityLabel_ = create(L"STATIC", L"质量", SS_OWNERDRAW, 0, ID_QUALITY_LABEL);
-    qualityEdit_ = create(L"EDIT", L"92", ES_AUTOHSCROLL | ES_NUMBER, 0, ID_QUALITY);
+    qualityEdit_ = create(L"EDIT", L"92", kCenteredEditStyle | ES_NUMBER, 0, ID_QUALITY);
 
     tabSingleButton_ = create(L"BUTTON", L"单张截图", BS_OWNERDRAW, 0, ID_TAB_SINGLE);
     tabBatchButton_ = create(L"BUTTON", L"多张截图", BS_OWNERDRAW, 0, ID_TAB_BATCH);
@@ -559,21 +555,26 @@ void App::CreateControls() {
 
     autoRadio_ = create(L"BUTTON", L"按数量自动均分", BS_OWNERDRAW | WS_GROUP, 0, ID_AUTO_RADIO);
     countLabel_ = create(L"STATIC", L"张数", SS_OWNERDRAW, 0, ID_COUNT_LABEL);
-    countEdit_ = create(L"EDIT", L"3", ES_AUTOHSCROLL | ES_NUMBER, 0, ID_COUNT);
+    countEdit_ = create(L"EDIT", L"3", kCenteredEditStyle | ES_NUMBER, 0, ID_COUNT);
     customRadio_ = create(L"BUTTON", L"自定义时间点", BS_OWNERDRAW, 0, ID_CUSTOM_RADIO);
 
 
-    timeEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL, 0, ID_TIME_EDIT);
+    timeEdit_ = create(L"EDIT", L"", kCenteredEditStyle, 0, ID_TIME_EDIT);
     addTimeButton_ = create(L"BUTTON", L"添加", BS_OWNERDRAW, 0, ID_ADD_TIME);
     addCurrentButton_ = create(L"BUTTON", L"添加当前位置", BS_OWNERDRAW, 0, ID_ADD_CURRENT);
     previewTimeButton_ = create(L"BUTTON", L"预览", BS_OWNERDRAW, 0, ID_PREVIEW_TIME);
     deleteTimeButton_ = create(L"BUTTON", L"删除", BS_OWNERDRAW, 0, ID_DELETE_TIME);
-    timeList_ = create(L"LISTBOX", L"", WS_VSCROLL | LBS_NOTIFY | WS_HSCROLL,
+    timeList_ = create(L"LISTBOX", L"",
+                       WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_HSCROLL,
                        0, ID_TIME_LIST);
     batchCaptureButton_ = create(L"BUTTON", L"开始批量截图", BS_OWNERDRAW, 0, ID_CAPTURE_BATCH);
     cancelButton_ = create(L"BUTTON", L"取消", BS_OWNERDRAW, 0, ID_CANCEL);
     statusLabel_ = create(L"STATIC", L"拖放视频文件，或点击“打开视频”", SS_OWNERDRAW | SS_ENDELLIPSIS, 0, ID_STATUS);
     progressBar_ = create(PROGRESS_CLASSW, L"", PBS_SMOOTH, 0, ID_PROGRESS);
+    const LONG_PTR progressExStyle = GetWindowLongPtrW(progressBar_, GWL_EXSTYLE);
+    SetWindowLongPtrW(progressBar_, GWL_EXSTYLE, progressExStyle & ~WS_EX_STATICEDGE);
+    SetWindowPos(progressBar_, nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
     SetWindowSubclass(timeline_, &App::TimelineSubclassProc, kTimelineSubclassId,
                       reinterpret_cast<DWORD_PTR>(this));
@@ -780,20 +781,48 @@ void App::CreateUiFonts() {
     }
     if (dwriteFactory_) {
         SafeRelease(titleFormat_);
-        SafeRelease(subtitleFormat_);
         dwriteFactory_->CreateTextFormat(
             L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL, 23.0f, L"zh-CN", &titleFormat_);
-        dwriteFactory_->CreateTextFormat(
-            L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_STRETCH_NORMAL, 11.0f, L"zh-CN", &subtitleFormat_);
         if (titleFormat_ && accentBrush_) {
             titleFormat_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         }
-        if (subtitleFormat_ && accentBrush_) {
-            subtitleFormat_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        }
     }
+}
+
+void App::CenterEditText(HWND control) {
+    if (!control || (GetWindowLongPtrW(control, GWL_STYLE) & ES_MULTILINE) == 0) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(control, &client);
+    if (client.right <= client.left || client.bottom <= client.top) {
+        return;
+    }
+
+    HDC dc = GetDC(control);
+    if (!dc) {
+        return;
+    }
+    HFONT font = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    HGDIOBJ oldFont = SelectObject(dc, font);
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    if (oldFont) {
+        SelectObject(dc, oldFont);
+    }
+    ReleaseDC(control, dc);
+
+    const int clientHeight = client.bottom - client.top;
+    const int lineHeight = std::max(1, static_cast<int>(metrics.tmHeight));
+    const int top = std::max(0, (clientHeight - lineHeight) / 2);
+    RECT formatRect{
+        Scale(5),
+        top,
+        std::max(Scale(6), static_cast<int>(client.right) - Scale(4)),
+        std::min(static_cast<int>(client.bottom), top + lineHeight + Scale(2)),
+    };
+    SendMessageW(control, EM_SETRECTNP, 0, reinterpret_cast<LPARAM>(&formatRect));
 }
 
 int App::CurrentDpi() const {
@@ -818,11 +847,17 @@ void App::LayoutControls() {
     const int rightWidth = Scale(360);
     const int bottomMargin = Scale(18);
     const int transportHeight = Scale(94);
+    const int panelPadding = Scale(16);
+    const int inputHeight = Scale(25);
     const int previewWidth = std::max(Scale(430), width - (margin * 2) - rightWidth - gap);
     const int previewHeight = std::max(Scale(260), height - top - transportHeight - bottomMargin - Scale(8));
     const int rightX = margin + previewWidth + gap;
     const int rightHeight = std::max(Scale(420), height - top - bottomMargin);
     const int transportY = top + previewHeight + Scale(6);
+    const int rightInnerX = rightX + panelPadding;
+    const int rightInnerWidth = std::max(Scale(1), rightWidth - (panelPadding * 2));
+    const int rightInnerTop = top + panelPadding;
+    const int rightInnerBottom = top + rightHeight - panelPadding;
 
     auto move = [](HWND control, int x, int y, int w, int h) {
         if (control) {
@@ -847,49 +882,57 @@ void App::LayoutControls() {
     move(timeLabel_, x, rowY, previewWidth - (x - margin) - Scale(8), Scale(30));
     move(timeline_, margin, rowY + Scale(38), previewWidth, Scale(34));
 
-    move(subtitleLabel_, rightX, top + Scale(6), rightWidth, Scale(22));
-    move(subtitleCombo_, rightX, top + Scale(28), rightWidth, Scale(250));
-    move(outputLabel_, rightX, top + Scale(68), rightWidth - Scale(120), Scale(22));
-    move(outputModeCombo_, rightX + rightWidth - Scale(112), top + Scale(62),
-         Scale(112), Scale(142));
-    move(outputEdit_, rightX, top + Scale(90), rightWidth - Scale(82), Scale(28));
-    move(browseButton_, rightX + rightWidth - Scale(74), top + Scale(90), Scale(74), Scale(28));
-    move(formatLabel_, rightX, top + Scale(132), Scale(88), Scale(22));
-    move(formatCombo_, rightX, top + Scale(154), Scale(112), Scale(240));
-    move(qualityLabel_, rightX + Scale(132), top + Scale(132), Scale(54), Scale(22));
-    move(qualityEdit_, rightX + Scale(188), top + Scale(154), Scale(64), Scale(28));
+    move(subtitleLabel_, rightInnerX, rightInnerTop, rightInnerWidth, Scale(22));
+    move(subtitleCombo_, rightInnerX, rightInnerTop + Scale(22), rightInnerWidth, Scale(250));
+    move(outputLabel_, rightInnerX, rightInnerTop + Scale(62),
+         rightInnerWidth - Scale(120), Scale(22));
+    move(outputModeCombo_, rightInnerX + rightInnerWidth - Scale(112),
+         rightInnerTop + Scale(56), Scale(112), Scale(142));
+    move(outputEdit_, rightInnerX, rightInnerTop + Scale(84),
+         rightInnerWidth - Scale(82), inputHeight);
+    move(browseButton_, rightInnerX + rightInnerWidth - Scale(74),
+         rightInnerTop + Scale(84), Scale(74), Scale(28));
+    move(formatLabel_, rightInnerX, rightInnerTop + Scale(126), Scale(88), Scale(22));
+    move(formatCombo_, rightInnerX, rightInnerTop + Scale(148), Scale(112), Scale(240));
+    const int qualityX = rightInnerX + Scale(132);
+    move(qualityLabel_, qualityX, rightInnerTop + Scale(126), Scale(54), Scale(22));
+    move(qualityEdit_, qualityX, rightInnerTop + Scale(148), Scale(64), inputHeight);
 
-    const int tabY = top + Scale(202);
+    const int tabY = rightInnerTop + Scale(196);
     const int tabGap = Scale(6);
-    const int tabButtonWidth = (rightWidth - Scale(8) - tabGap) / 2;
-    move(tabSingleButton_, rightX + Scale(4), tabY, tabButtonWidth, Scale(34));
-    move(tabBatchButton_, rightX + Scale(4) + tabButtonWidth + tabGap, tabY,
+    const int tabButtonWidth = (rightInnerWidth - tabGap) / 2;
+    move(tabSingleButton_, rightInnerX, tabY, tabButtonWidth, Scale(34));
+    move(tabBatchButton_, rightInnerX + tabButtonWidth + tabGap, tabY,
          tabButtonWidth, Scale(34));
 
-    const int innerX = rightX + Scale(8);
-    const int innerY = tabY + Scale(42);
-    const int innerWidth = rightWidth - Scale(16);
-    const int innerHeight = std::max(Scale(150), rightHeight - Scale(330));
-    const int innerBottom = innerY + innerHeight;
+    const int innerX = rightInnerX;
+    const int innerY = tabY + Scale(34);
+    const int innerWidth = rightInnerWidth;
+    const int captureButtonY = rightInnerBottom - Scale(114);
 
-    move(singleCaptureButton_, innerX + Scale(8), innerBottom - Scale(52), innerWidth - Scale(16), Scale(40));
+    move(singleCaptureButton_, innerX, captureButtonY, innerWidth, Scale(40));
 
-    move(autoRadio_, innerX + Scale(8), innerY + Scale(8), Scale(155), Scale(26));
-    move(countLabel_, innerX + Scale(172), innerY + Scale(10), Scale(48), Scale(22));
-    move(countEdit_, innerX + Scale(222), innerY + Scale(6), Scale(58), Scale(28));
-    move(customRadio_, innerX + Scale(8), innerY + Scale(42), Scale(155), Scale(26));
-    move(timeEdit_, innerX + Scale(8), innerY + Scale(76), innerWidth - Scale(96), Scale(28));
-    move(addTimeButton_, innerX + innerWidth - Scale(80), innerY + Scale(76), Scale(72), Scale(28));
-    move(addCurrentButton_, innerX + Scale(8), innerY + Scale(112), Scale(108), Scale(28));
-    move(previewTimeButton_, innerX + Scale(122), innerY + Scale(112), Scale(70), Scale(28));
-    move(deleteTimeButton_, innerX + Scale(198), innerY + Scale(112), Scale(70), Scale(28));
-    move(timeList_, innerX + Scale(8), innerY + Scale(150), innerWidth - Scale(16),
-         std::max(Scale(52), innerHeight - Scale(206)));
-    move(batchCaptureButton_, innerX + Scale(8), innerBottom - Scale(52), innerWidth - Scale(16), Scale(40));
+    move(autoRadio_, innerX, innerY + Scale(8), Scale(155), Scale(26));
+    move(countLabel_, innerX + Scale(164), innerY + Scale(10), Scale(48), Scale(22));
+    move(countEdit_, innerX + Scale(214), innerY + Scale(6), Scale(58), inputHeight);
+    move(customRadio_, innerX, innerY + Scale(42), Scale(155), Scale(26));
+    move(timeEdit_, innerX, innerY + Scale(76), innerWidth - Scale(88), inputHeight);
+    move(addTimeButton_, innerX + innerWidth - Scale(80), innerY + Scale(76),
+         Scale(72), Scale(28));
+    move(addCurrentButton_, innerX, innerY + Scale(112), Scale(108), Scale(28));
+    move(previewTimeButton_, innerX + Scale(114), innerY + Scale(112), Scale(70), Scale(28));
+    move(deleteTimeButton_, innerX + Scale(190), innerY + Scale(112), Scale(70), Scale(28));
+    const int timeListY = innerY + Scale(150);
+    const int timeListHeight = std::max(Scale(1), captureButtonY - Scale(8) - timeListY);
+    move(timeList_, innerX, timeListY, innerWidth, timeListHeight);
+    move(batchCaptureButton_, innerX, captureButtonY, innerWidth, Scale(40));
 
-    move(statusLabel_, rightX, top + rightHeight - Scale(78), rightWidth - Scale(88), Scale(36));
-    move(progressBar_, rightX, top + rightHeight - Scale(38), rightWidth - Scale(88), Scale(16));
-    move(cancelButton_, rightX + rightWidth - Scale(80), top + rightHeight - Scale(44), Scale(80), Scale(28));
+    move(statusLabel_, rightInnerX, rightInnerBottom - Scale(62),
+         rightInnerWidth - Scale(88), Scale(36));
+    move(progressBar_, rightInnerX, rightInnerBottom - Scale(22),
+         rightInnerWidth - Scale(88), Scale(16));
+    move(cancelButton_, rightInnerX + rightInnerWidth - Scale(80),
+         rightInnerBottom - Scale(28), Scale(80), Scale(28));
 
     CreateUiFonts();
 }
@@ -1006,12 +1049,6 @@ void App::PaintBackground() {
         const std::wstring title = L"帧取";
         renderTarget_->DrawTextW(title.c_str(), static_cast<UINT32>(title.size()), titleFormat_,
                                  D2D1::RectF(18, 8, 460, 38), accentBrush_);
-    }
-    if (subtitleFormat_ && accentBrush_) {
-        const std::wstring subtitle = L"AVC / HEVC / HDR / Dolby Vision · 原生视频截帧";
-        renderTarget_->DrawTextW(subtitle.c_str(), static_cast<UINT32>(subtitle.size()), subtitleFormat_,
-                                 D2D1::RectF(19, 35, 600, 54),
-                                 accentBrush_);
     }
     const HRESULT result = renderTarget_->EndDraw();
     if (result == D2DERR_RECREATE_TARGET) {
@@ -1229,37 +1266,54 @@ LRESULT CALLBACK App::EditSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
         return DefSubclassProc(hwnd, message, wParam, lParam);
     }
     switch (message) {
-    case WM_NCPAINT:
-        app->DrawControlFrame(hwnd);
-        return 0;
-    case WM_PAINT: {
+    case WM_NCPAINT: {
         const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
-        app->DrawInputBorder(hwnd);
+        app->DrawControlFrame(hwnd);
         return result;
     }
+    case WM_PAINT: {
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
+        app->DrawControlFrame(hwnd);
+        if (hwnd == app->timeEdit_ && GetWindowTextLengthW(hwnd) == 0 &&
+            GetFocus() != hwnd) {
+            HDC dc = GetDC(hwnd);
+            if (dc) {
+                RECT rect{};
+                GetClientRect(hwnd, &rect);
+                rect.left += app->Scale(8);
+                rect.right -= app->Scale(8);
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, app->Colors().mutedText);
+                HFONT oldFont = static_cast<HFONT>(SelectObject(dc, app->uiFont_));
+                DrawTextW(dc, L"例如 00:25:00.000", -1, &rect,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                SelectObject(dc, oldFont);
+                ReleaseDC(hwnd, dc);
+            }
+        }
+        return result;
+    }
+    case WM_SETFONT:
+    case WM_SIZE: {
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
+        app->CenterEditText(hwnd);
+        return result;
+    }
+    case WM_CHAR:
+        if (wParam == VK_RETURN && (GetWindowLongPtrW(hwnd, GWL_STYLE) & ES_MULTILINE) != 0) {
+            return 0;
+        }
+        return DefSubclassProc(hwnd, message, wParam, lParam);
     case WM_SETFOCUS:
     case WM_KILLFOCUS: {
         const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
-        RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_ERASE);
+        app->DrawControlFrame(hwnd);
         return result;
     }
     default:
         return DefSubclassProc(hwnd, message, wParam, lParam);
     }
-}
-
-void App::DrawInputBorder(HWND control) {
-    const ThemeColors& colors = Colors();
-    HDC dc = GetDC(control);
-    if (!dc) {
-        return;
-    }
-    RECT rect{};
-    GetClientRect(control, &rect);
-    HBRUSH brush = CreateSolidBrush(GetFocus() == control ? colors.inputFocusBorder : colors.inputBorder);
-    FrameRect(dc, &rect, brush);
-    DeleteObject(brush);
-    ReleaseDC(control, dc);
 }
 
 void App::DrawControlFrame(HWND control) {
@@ -1268,11 +1322,11 @@ void App::DrawControlFrame(HWND control) {
     if (!dc) {
         return;
     }
-    RECT rect{};
-    GetWindowRect(control, &rect);
-    OffsetRect(&rect, -rect.left, -rect.top);
+    RECT window{};
+    GetWindowRect(control, &window);
+    RECT frame{0, 0, window.right - window.left, window.bottom - window.top};
     HBRUSH brush = CreateSolidBrush(GetFocus() == control ? colors.inputFocusBorder : colors.inputBorder);
-    FillRect(dc, &rect, brush);
+    FrameRect(dc, &frame, brush);
     DeleteObject(brush);
     ReleaseDC(control, dc);
 }
@@ -1328,19 +1382,23 @@ LRESULT CALLBACK App::ComboBoxSubclassProc(HWND hwnd, UINT message, WPARAM wPara
         return DefSubclassProc(hwnd, message, wParam, lParam);
     }
     switch (message) {
-    case WM_NCPAINT:
+    case WM_NCPAINT: {
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
         app->DrawControlFrame(hwnd);
-        return 0;
+        return result;
+    }
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
         app->PaintComboBox(hwnd);
+        app->DrawControlFrame(hwnd);
         return 0;
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
     case WM_ENABLE: {
         const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
-        InvalidateRect(hwnd, nullptr, FALSE);
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_ERASE);
+        app->DrawControlFrame(hwnd);
         return result;
     }
     default:
@@ -1351,55 +1409,35 @@ LRESULT CALLBACK App::ComboBoxSubclassProc(HWND hwnd, UINT message, WPARAM wPara
 void App::PaintComboBox(HWND control) {
     PAINTSTRUCT paint{};
     HDC dc = BeginPaint(control, &paint);
+    RECT client{};
+    GetClientRect(control, &client);
+    const ThemeColors& colors = Colors();
+    const bool enabled = IsWindowEnabled(control);
+
+    HBRUSH background = CreateSolidBrush(enabled ? colors.inputBackground
+                                                 : colors.disabledBackground);
+    FillRect(dc, &client, background);
+    DeleteObject(background);
+
+    int arrowLeft = client.right - Scale(28);
     COMBOBOXINFO info{};
     info.cbSize = sizeof(info);
-    if (!GetComboBoxInfo(control, &info)) {
-        EndPaint(control, &paint);
-        return;
-    }
-    const ThemeColors& colors = Colors();
-    RECT frame{};
-    UnionRect(&frame, &info.rcItem, &info.rcButton);
-    InflateRect(&frame, -1, -1);
-    if (frame.right <= frame.left || frame.bottom <= frame.top) {
-        EndPaint(control, &paint);
-        return;
+    if (GetComboBoxInfo(control, &info) && info.rcButton.right > info.rcButton.left) {
+        arrowLeft = std::clamp(static_cast<int>(info.rcButton.left), 0,
+                               std::max(0, static_cast<int>(client.right) - Scale(1)));
     }
 
-    const bool enabled = IsWindowEnabled(control);
-    const bool focused = GetFocus() == control;
-    const COLORREF border = focused ? colors.inputFocusBorder : colors.inputBorder;
-    HBRUSH background = CreateSolidBrush(colors.inputBackground);
-    HPEN pen = CreatePen(PS_SOLID, 1, border);
-    HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(dc, background));
-    HPEN oldPen = static_cast<HPEN>(SelectObject(dc, pen));
-    RoundRect(dc, frame.left, frame.top, frame.right, frame.bottom, Scale(6), Scale(6));
-    SelectObject(dc, oldBrush);
+    const int cx = (arrowLeft + client.right) / 2;
+    const int cy = (client.top + client.bottom) / 2;
+    const int half = Scale(4);
+    HPEN arrow = CreatePen(PS_SOLID, std::max(1, Scale(2)),
+                           enabled ? colors.mutedText : colors.disabledText);
+    HPEN oldPen = static_cast<HPEN>(SelectObject(dc, arrow));
+    POINT points[] = {{cx - half, cy - Scale(2)}, {cx, cy + Scale(2)},
+                      {cx + half, cy - Scale(2)}};
+    Polyline(dc, points, ARRAYSIZE(points));
     SelectObject(dc, oldPen);
-    DeleteObject(background);
-    DeleteObject(pen);
-
-    if (info.rcButton.right > info.rcButton.left) {
-        HPEN separator = CreatePen(PS_SOLID, 1, colors.inputBorder);
-        oldPen = static_cast<HPEN>(SelectObject(dc, separator));
-        const int x = info.rcButton.left;
-        MoveToEx(dc, x, frame.top + Scale(4), nullptr);
-        LineTo(dc, x, frame.bottom - Scale(4));
-        SelectObject(dc, oldPen);
-        DeleteObject(separator);
-
-        const int cx = (info.rcButton.left + info.rcButton.right) / 2;
-        const int cy = (info.rcButton.top + info.rcButton.bottom) / 2;
-        const int half = Scale(4);
-        HPEN arrow = CreatePen(PS_SOLID, std::max(1, Scale(2)),
-                               enabled ? colors.mutedText : colors.disabledText);
-        oldPen = static_cast<HPEN>(SelectObject(dc, arrow));
-        POINT points[] = {{cx - half, cy - Scale(2)}, {cx, cy + Scale(2)},
-                          {cx + half, cy - Scale(2)}};
-        Polyline(dc, points, ARRAYSIZE(points));
-        SelectObject(dc, oldPen);
-        DeleteObject(arrow);
-    }
+    DeleteObject(arrow);
 
     const LRESULT selection = SendMessageW(control, CB_GETCURSEL, 0, 0);
     std::wstring label;
@@ -1412,9 +1450,9 @@ void App::PaintComboBox(HWND control) {
             label.assign(buffer, static_cast<size_t>(length));
         }
     }
-    RECT textRect = info.rcItem;
-    textRect.left += Scale(7);
-    textRect.right = std::min(textRect.right, info.rcButton.left) - Scale(5);
+    RECT textRect = client;
+    textRect.left += Scale(8);
+    textRect.right = std::max(static_cast<int>(textRect.left), arrowLeft - Scale(6));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, enabled ? colors.text : colors.disabledText);
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, uiFont_));
@@ -1437,6 +1475,54 @@ LRESULT CALLBACK App::TimelineSubclassProc(HWND hwnd, UINT message, WPARAM wPara
         return 1;
     case WM_PAINT:
         app->PaintTimeline(hwnd);
+        return 0;
+    case WM_LBUTTONDOWN:
+        if (!IsWindowEnabled(hwnd)) {
+            return DefSubclassProc(hwnd, message, wParam, lParam);
+        }
+        SetFocus(hwnd);
+        SetCapture(hwnd);
+        app->SeekTimelineFromX(GET_X_LPARAM(lParam), false);
+        return 0;
+    case WM_MOUSEMOVE:
+        if (GetCapture() == hwnd && app->timelineDragging_) {
+            app->SeekTimelineFromX(GET_X_LPARAM(lParam), false);
+            return 0;
+        }
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    case WM_MOUSEWHEEL: {
+        if (!IsWindowEnabled(hwnd) || !app->fileLoaded_ || app->duration_ <= 0.0 ||
+            app->timelineDragging_) {
+            return 0;
+        }
+        const int steps = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
+        if (steps == 0) {
+            return 0;
+        }
+        double position = app->currentTime_;
+        app->GetMpvDouble("time-pos", position);
+        const double target = std::clamp(position + 5.0 * steps, 0.0, app->duration_);
+        app->SeekTo(target, true, false);
+        SetWindowTextW(app->timeLabel_, (FormatTime(target, false) + L" / " +
+                                        FormatTime(app->duration_, false)).c_str());
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        const bool wasDragging = app->timelineDragging_;
+        if (wasDragging) {
+            app->SeekTimelineFromX(GET_X_LPARAM(lParam), true);
+        }
+        if (GetCapture() == hwnd) {
+            ReleaseCapture();
+        }
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+        if (app->timelineDragging_) {
+            app->timelineDragging_ = false;
+            RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        }
         return 0;
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
@@ -1546,14 +1632,12 @@ void App::PaintProgressBar(HWND control) {
 
     const int radius = std::max(1L, client.bottom - client.top);
     HBRUSH track = CreateSolidBrush(colors.trackBackground);
-    HPEN trackPen = CreatePen(PS_SOLID, 1, colors.inputBorder);
     HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(dc, track));
-    HPEN oldPen = static_cast<HPEN>(SelectObject(dc, trackPen));
+    HPEN oldPen = static_cast<HPEN>(SelectObject(dc, GetStockObject(NULL_PEN)));
     RoundRect(dc, client.left, client.top, client.right, client.bottom, radius, radius);
     SelectObject(dc, oldBrush);
     SelectObject(dc, oldPen);
     DeleteObject(track);
-    DeleteObject(trackPen);
 
     PBRANGE range{};
     SendMessageW(control, PBM_GETRANGE, FALSE, reinterpret_cast<LPARAM>(&range));
@@ -2236,6 +2320,33 @@ void App::OnNotify(const NMHDR* header) {
         return;
     }
 
+}
+
+void App::SeekTimelineFromX(int x, bool exact) {
+    if (!timeline_ || !fileLoaded_ || duration_ <= 0.0) {
+        return;
+    }
+
+    RECT client{};
+    GetClientRect(timeline_, &client);
+    const int left = client.left + Scale(9);
+    const int right = client.right - Scale(9);
+    if (right <= left) {
+        return;
+    }
+
+    const int clampedX = std::clamp(x, left, right);
+    const double ratio = static_cast<double>(clampedX - left) / static_cast<double>(right - left);
+    const int value = static_cast<int>(std::lround(ratio * 10000.0));
+    const double target = std::clamp(duration_ * static_cast<double>(value) / 10000.0,
+                                     0.0, duration_);
+
+    SendMessageW(timeline_, TBM_SETPOS, TRUE, value);
+    timelineDragging_ = !exact;
+    SetWindowTextW(timeLabel_, (FormatTime(target, false) + L" / " +
+                                FormatTime(duration_, false)).c_str());
+    SeekTo(target, exact, false);
+    RedrawWindow(timeline_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 }
 
 void App::OnTimelineScroll(int code) {
