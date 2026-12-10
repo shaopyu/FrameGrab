@@ -93,7 +93,8 @@ private:
     void PaintProgressBar(HWND control);
     void PaintComboBox(HWND control);
     void PaintStatic(HWND control);
-    void DrawEditFrame(HWND control);
+    void DrawControlFrame(HWND control);
+    void DrawInputBorder(HWND control);
     void DrawOwnerControl(const DRAWITEMSTRUCT* item);
     void DrawRadioButton(const DRAWITEMSTRUCT* item);
 

@@ -544,14 +544,14 @@ void App::CreateControls() {
     outputLabel_ = create(L"STATIC", L"输出文件夹", SS_OWNERDRAW, 0, ID_OUTPUT_LABEL);
     outputModeCombo_ = create(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL,
                               0, ID_OUTPUT_MODE);
-    outputEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY | WS_BORDER, 0, ID_OUTPUT_EDIT);
+    outputEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY, 0, ID_OUTPUT_EDIT);
     browseButton_ = create(L"BUTTON", L"选择", BS_OWNERDRAW, 0, ID_BROWSE);
     formatLabel_ = create(L"STATIC", L"图片格式", SS_OWNERDRAW, 0, ID_FORMAT_LABEL);
     formatCombo_ = create(L"COMBOBOX", L"",
                           CBS_DROPDOWNLIST | WS_VSCROLL,
                           0, ID_FORMAT);
     qualityLabel_ = create(L"STATIC", L"质量", SS_OWNERDRAW, 0, ID_QUALITY_LABEL);
-    qualityEdit_ = create(L"EDIT", L"92", ES_AUTOHSCROLL | ES_NUMBER | WS_BORDER, 0, ID_QUALITY);
+    qualityEdit_ = create(L"EDIT", L"92", ES_AUTOHSCROLL | ES_NUMBER, 0, ID_QUALITY);
 
     tabSingleButton_ = create(L"BUTTON", L"单张截图", BS_OWNERDRAW, 0, ID_TAB_SINGLE);
     tabBatchButton_ = create(L"BUTTON", L"多张截图", BS_OWNERDRAW, 0, ID_TAB_BATCH);
@@ -559,16 +559,16 @@ void App::CreateControls() {
 
     autoRadio_ = create(L"BUTTON", L"按数量自动均分", BS_OWNERDRAW | WS_GROUP, 0, ID_AUTO_RADIO);
     countLabel_ = create(L"STATIC", L"张数", SS_OWNERDRAW, 0, ID_COUNT_LABEL);
-    countEdit_ = create(L"EDIT", L"3", ES_AUTOHSCROLL | ES_NUMBER | WS_BORDER, 0, ID_COUNT);
+    countEdit_ = create(L"EDIT", L"3", ES_AUTOHSCROLL | ES_NUMBER, 0, ID_COUNT);
     customRadio_ = create(L"BUTTON", L"自定义时间点", BS_OWNERDRAW, 0, ID_CUSTOM_RADIO);
 
 
-    timeEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER, 0, ID_TIME_EDIT);
+    timeEdit_ = create(L"EDIT", L"", ES_AUTOHSCROLL, 0, ID_TIME_EDIT);
     addTimeButton_ = create(L"BUTTON", L"添加", BS_OWNERDRAW, 0, ID_ADD_TIME);
     addCurrentButton_ = create(L"BUTTON", L"添加当前位置", BS_OWNERDRAW, 0, ID_ADD_CURRENT);
     previewTimeButton_ = create(L"BUTTON", L"预览", BS_OWNERDRAW, 0, ID_PREVIEW_TIME);
     deleteTimeButton_ = create(L"BUTTON", L"删除", BS_OWNERDRAW, 0, ID_DELETE_TIME);
-    timeList_ = create(L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY | WS_HSCROLL,
+    timeList_ = create(L"LISTBOX", L"", WS_VSCROLL | LBS_NOTIFY | WS_HSCROLL,
                        0, ID_TIME_LIST);
     batchCaptureButton_ = create(L"BUTTON", L"开始批量截图", BS_OWNERDRAW, 0, ID_CAPTURE_BATCH);
     cancelButton_ = create(L"BUTTON", L"取消", BS_OWNERDRAW, 0, ID_CANCEL);
@@ -587,6 +587,8 @@ void App::CreateControls() {
         SetWindowSubclass(edit, &App::EditSubclassProc, kEditSubclassId,
                           reinterpret_cast<DWORD_PTR>(this));
     }
+    SetWindowSubclass(timeList_, &App::EditSubclassProc, kEditSubclassId,
+                      reinterpret_cast<DWORD_PTR>(this));
 
     SendMessageW(progressBar_, PBM_SETRANGE32, 0, 100);
     SendMessageW(progressBar_, PBM_SETPOS, 0, 0);
@@ -724,7 +726,8 @@ void App::ApplyVisualTheme() {
 
     for (HWND control : themedControls_) {
         ApplyControlTheme(control);
-        InvalidateRect(control, nullptr, TRUE);
+        RedrawWindow(control, nullptr, nullptr,
+                     RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
     }
     UpdateThemeCombo();
 
@@ -760,6 +763,12 @@ void App::CreateUiFonts() {
 
     for (HWND control : themedControls_) {
         SetControlFont(control, uiFont_);
+    }
+    for (HWND edit : {outputEdit_, qualityEdit_, countEdit_, timeEdit_}) {
+        if (edit) {
+            SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
+                         MAKELPARAM(Scale(5), Scale(5)));
+        }
     }
     SetControlFont(preview_, uiFont_);
     SetControlFont(timeLabel_, uiFont_);
@@ -1221,8 +1230,13 @@ LRESULT CALLBACK App::EditSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
     }
     switch (message) {
     case WM_NCPAINT:
-        app->DrawEditFrame(hwnd);
+        app->DrawControlFrame(hwnd);
         return 0;
+    case WM_PAINT: {
+        const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
+        app->DrawInputBorder(hwnd);
+        return result;
+    }
     case WM_SETFOCUS:
     case WM_KILLFOCUS: {
         const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
@@ -1234,7 +1248,21 @@ LRESULT CALLBACK App::EditSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
     }
 }
 
-void App::DrawEditFrame(HWND control) {
+void App::DrawInputBorder(HWND control) {
+    const ThemeColors& colors = Colors();
+    HDC dc = GetDC(control);
+    if (!dc) {
+        return;
+    }
+    RECT rect{};
+    GetClientRect(control, &rect);
+    HBRUSH brush = CreateSolidBrush(GetFocus() == control ? colors.inputFocusBorder : colors.inputBorder);
+    FrameRect(dc, &rect, brush);
+    DeleteObject(brush);
+    ReleaseDC(control, dc);
+}
+
+void App::DrawControlFrame(HWND control) {
     const ThemeColors& colors = Colors();
     HDC dc = GetWindowDC(control);
     if (!dc) {
@@ -1301,6 +1329,7 @@ LRESULT CALLBACK App::ComboBoxSubclassProc(HWND hwnd, UINT message, WPARAM wPara
     }
     switch (message) {
     case WM_NCPAINT:
+        app->DrawControlFrame(hwnd);
         return 0;
     case WM_ERASEBKGND:
         return 1;
