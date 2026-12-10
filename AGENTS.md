@@ -113,6 +113,12 @@ Linux 启动前必须确认 `XDG_SESSION_TYPE=wayland`，且 `ldconfig -p | grep
 - macOS 后续实现 NSView/libmpv 表面，并补充签名、公证和 Universal Binary 构建。
 - 新增平台逻辑时优先放到平台模块，不要把平台 API 分散写入截图或时间逻辑。
 
+## Linux 上游补丁跟踪
+
+- 在 Linux 下修改代码、新增功能或升级 eframe / egui / winit 前，先检查上游是否已经原生支持并验证 Wayland 文件拖放，且不会同时创建两个冲突的 `wl_data_device`。
+- 如果上游已经解决该问题，应主动提示用户是否移除 `vendor/winit` 和 `vendor/egui-winit` 的本地补丁。
+- 如果上游尚未解决，保持静默，不要在每个普通任务中重复提醒。
+
 ## Logo 和资源
 
 - Logo 源图是 `resources/logo-source.png`。
