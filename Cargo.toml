@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor/egui-winit", "vendor/winit"]
 members = [
     "crates/framegrab-core",
     "crates/framegrab-mpv",
@@ -30,6 +31,12 @@ windows = { version = "0.61", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[patch.crates-io]
+# winit 0.30.13 缺少 Wayland 文件拖放；这里接入带最小回移补丁的本地副本。
+winit = { path = "vendor/winit" }
+# 避免 smithay-clipboard 创建第二个 wl_data_device 并抢占文件拖放。
+egui-winit = { path = "vendor/egui-winit" }
 
 [profile.release]
 opt-level = 3

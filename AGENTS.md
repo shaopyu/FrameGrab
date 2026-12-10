@@ -20,6 +20,8 @@ FrameGrab 是 Windows 10/11 x64 与 Linux 视频自动截图工具；当前 Linu
 - `crates/framegrab-app/`：Rust 主程序、egui UI、截图任务和平台预览表面。
 - `src/`、`tests/`、`CMakeLists.txt`：旧 C++/Win32 实现及其测试，非默认构建路径。
 - `resources/`：Windows 资源、Logo 源图和生成后的图标。
+- `vendor/winit/`：winit 0.30.13 的本地 Wayland 文件拖放回移补丁，包含 Apache-2.0 许可证和来源说明；升级到上游已支持 Wayland DnD 的版本后移除。
+- `vendor/egui-winit/`：本地停用会抢占 Wayland DnD 的 `smithay-clipboard` 后端，保留 `arboard` 文本剪贴板；升级到不创建冲突 data device 的上游版本后移除。
 - `scripts/`：依赖下载、Rust/C++ 构建、图标生成和 MSI 打包脚本。
 - `packaging/`：当前用户和所有用户两个 WiX 安装包定义。
 - `third_party/`、`build-*/`、`target/`、`tools/`、`release/portable/`、ZIP/MSI：本地生成或下载内容，不应提交。
@@ -79,6 +81,7 @@ Linux 启动前必须确认 `XDG_SESSION_TYPE=wayland`，且 `ldconfig -p | grep
 - 批量截图必须验证目标帧确实变化或稳定后才会写文件，不能退化为仅等待固定时间。
 - 修改 HDR/Dolby Vision 处理时，必须分别验证 SDR 截图输出不会携带 HDR 色彩标签。
 - 修改 Linux 预览、libmpv render API 或 GL 纹理时，必须在原生 Wayland 会话验证窗口创建、播放、缩放/最小化恢复、100%/150% 缩放和关闭退出。
+- 修改 `vendor/winit` 或 `vendor/egui-winit` 的 Wayland 拖放配置时，必须确认进程只创建一个 `wl_data_device`、运行 winit 的 `dnd::tests`，并在原生 Wayland 从文件管理器连续拖放多个视频，覆盖空窗口、已有视频、中文和空格路径。
 - 截图任务期间必须继续推进 render context update，且 UI 不得阻塞在普通 libmpv 属性读取上，否则 GPU 截图可能与 render 线程互相等待。
 - 修改安装包时，验证当前用户 MSI 的安装、启动、卸载和升级路径。
 

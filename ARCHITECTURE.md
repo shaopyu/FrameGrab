@@ -39,6 +39,8 @@
 ### `framegrab-app`
 
 - egui/eframe 负责主窗口和设置界面，显式使用 glow 渲染后端。
+- `vendor/winit` 是 winit 0.30.13 的本地最小回移副本，补上上游缺失的 Wayland `wl_data_device` 入站文件拖放；拖放路径仍由 eframe 转换为 `egui::RawInput::dropped_files`，不进入截图 worker。
+- `vendor/egui-winit` 停用 Linux 的 `smithay-clipboard` 后端，避免它在 winit 之后创建第二个 `wl_data_device` 并接管 DnD offer；文本剪贴板继续使用 `arboard`。
 - Windows 使用独立 Win32 子窗口作为 libmpv 的 `wid` 预览表面。
 - Linux 在 eframe glow 上下文中维护一个复用 FBO + RGBA8 纹理：
   - 按预览区域逻辑尺寸和 `pixels_per_point` 计算物理像素尺寸。

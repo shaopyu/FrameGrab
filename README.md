@@ -68,6 +68,8 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT --scope user
 
 当前 Linux 预览只在原生 Wayland 会话中启用。应用会检查窗口的 Wayland display handle；X11/XWayland 不作为最终预览方案。
 
+`winit` 0.30.13 上游尚未实现 Wayland `wl_data_device` 文件拖放，因此 workspace 通过 `vendor/winit` 接入本地回移补丁，从文件管理器拖入中文、空格或长路径视频时仍走原生 Wayland 事件。`vendor/egui-winit` 同时停用会创建第二个 data device 并抢占拖放的 `smithay-clipboard` 后端，文本剪贴板保留 `arboard` 后端。两个补丁的来源和升级移除条件分别见对应目录下的 `FRAMEGRAB_PATCH.md`。
+
 Ubuntu 26.10 实际软件包名称与版本经 `apt-cache policy` 核对：
 
 ```bash
