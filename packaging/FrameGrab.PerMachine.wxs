@@ -15,6 +15,7 @@
     <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
       <Component Id="ApplicationExeComponent" Guid="*">
         <File Id="ApplicationExe" Source="$(var.PayloadDir)\FrameGrab.exe" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
       </Component>
       <Component Id="LibmpvComponent" Guid="*">
         <File Id="Libmpv" Source="$(var.PayloadDir)\libmpv-2.dll" KeyPath="yes" />

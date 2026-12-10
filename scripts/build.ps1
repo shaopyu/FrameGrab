@@ -1,5 +1,5 @@
 param(
-    [string]$BuildDir = 'build-release'
+    [string]$BuildDir = 'build-framegrab'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -11,11 +11,20 @@ $winlibs = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages
 if (!$winlibs) {
     throw 'WinLibs was not found. Install it with: winget install BrechtSanders.WinLibs.POSIX.UCRT --scope user'
 }
-$bin = (Join-Path $winlibs.FullName 'mingw64\bin').Replace('\', '/')
-$env:PATH = "$bin;$env:PATH"
 
-# windres cannot reliably preprocess paths containing non-ASCII characters.
-# Map the source tree to a temporary drive when the project path is non-ASCII.
+$cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+$rustup = Join-Path $cargoBin 'rustup.exe'
+if (!(Test-Path $rustup)) {
+    throw 'Rustup was not found. Install it with: winget install Rustlang.Rustup'
+}
+
+$mingwBin = (Join-Path $winlibs.FullName 'mingw64\bin').Replace('\', '/')
+$env:PATH = "$mingwBin;$cargoBin;$env:PATH"
+$toolchain = 'stable-x86_64-pc-windows-gnu'
+& $rustup toolchain install $toolchain --profile minimal --no-self-update
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# windres still has trouble with non-ASCII build paths on some WinLibs builds.
 $sourceRoot = $root
 $mappedDrive = $null
 if ($root -match '[^\x00-\x7F]') {
@@ -30,49 +39,50 @@ if ($root -match '[^\x00-\x7F]') {
         }
     }
     if (!$mappedDrive) { throw 'Unable to create an ASCII build path mapping.' }
-    $buildPath = Join-Path $sourceRoot $BuildDir
-    if (Test-Path $buildPath) {
-        $buildFull = [IO.Path]::GetFullPath((Join-Path $root $BuildDir))
-        $rootFull = [IO.Path]::GetFullPath($root)
-        if (!$buildFull.StartsWith($rootFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-            throw 'Unsafe build path.'
-        }
-        [IO.Directory]::Delete($buildFull, $true)
-    }
 }
 
+$targetDir = Join-Path $sourceRoot $BuildDir
+$previousTargetDir = $env:CARGO_TARGET_DIR
 try {
-    cmake -S $sourceRoot -B (Join-Path $sourceRoot $BuildDir) -G Ninja -DCMAKE_BUILD_TYPE=Release `
-        -DCMAKE_CXX_COMPILER="$bin/g++.exe" -DCMAKE_RC_COMPILER="$bin/windres.exe"
+    $env:CARGO_TARGET_DIR = $targetDir
+    Push-Location $sourceRoot
+    & $rustup run $toolchain cargo build --locked --release -p framegrab-app
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    cmake --build (Join-Path $sourceRoot $BuildDir) --parallel
+    & $rustup run $toolchain cargo test --locked --workspace
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & (Join-Path $sourceRoot "$BuildDir\core_tests.exe")
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-    $release = Join-Path $root 'release'
-    $portable = Join-Path $release 'portable'
-    $rootFull = [IO.Path]::GetFullPath($root)
-    $portableFull = [IO.Path]::GetFullPath($portable)
-    if (!$portableFull.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'Unsafe release path.'
-    }
-    New-Item -ItemType Directory -Force -Path $portable | Out-Null
-    Copy-Item -LiteralPath (Join-Path $sourceRoot "$BuildDir\FrameGrab.exe") -Destination $portable -Force
-Copy-Item -LiteralPath (Join-Path $root 'third_party\libmpv\extract\libmpv-2.dll') -Destination $portable -Force
-Copy-Item -LiteralPath (Join-Path $root 'third_party\libmpv\extract\LICENSE.LGPL') -Destination $portable -Force
-Copy-Item -LiteralPath (Join-Path $root 'resources\app.ico') -Destination $portable -Force
-Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $portable -Force
-Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination $portable -Force
-
-$zip = Join-Path $release 'FrameGrab-1.0.3-portable.zip'
-if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
-    Compress-Archive -Path (Join-Path $portable '*') -DestinationPath $zip -CompressionLevel Optimal
-    Write-Host "Built: $(Join-Path $root $BuildDir)\FrameGrab.exe"
-    Write-Host "Portable ZIP: $zip"
 }
 finally {
+    Pop-Location
+    $env:CARGO_TARGET_DIR = $previousTargetDir
     if ($mappedDrive) {
         & subst.exe "${mappedDrive}:" /D
     }
 }
+
+$builtExe = Join-Path $root "$BuildDir\release\FrameGrab.exe"
+if (!(Test-Path -LiteralPath $builtExe)) {
+    throw "Rust executable was not generated: $builtExe"
+}
+
+$release = Join-Path $root 'release'
+$portable = Join-Path $release 'portable'
+$rootFull = [IO.Path]::GetFullPath($root)
+$portableFull = [IO.Path]::GetFullPath($portable)
+if (!$portableFull.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Unsafe release path.'
+}
+New-Item -ItemType Directory -Force -Path $portable | Out-Null
+Copy-Item -LiteralPath $builtExe -Destination $portable -Force
+Copy-Item -LiteralPath (Join-Path $root 'third_party\libmpv\extract\libmpv-2.dll') -Destination $portable -Force
+Copy-Item -LiteralPath (Join-Path $root 'third_party\libmpv\extract\LICENSE.LGPL') -Destination $portable -Force
+Copy-Item -LiteralPath (Join-Path $root 'resources\app.ico') -Destination $portable -Force
+Copy-Item -LiteralPath (Join-Path $root 'resources\icons\FrameGrab-256.png') -Destination $portable -Force
+Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $portable -Force
+Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination $portable -Force
+
+$zip = Join-Path $release 'FrameGrab-1.0.3-portable.zip'
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+Compress-Archive -Path (Join-Path $portable '*') -DestinationPath $zip -CompressionLevel Optimal
+
+Write-Host "Built: $builtExe"
+Write-Host "Portable ZIP: $zip"

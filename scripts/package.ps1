@@ -18,4 +18,15 @@ foreach ($item in @(
     & $wix.FullName build (Join-Path $root $item.Source) -arch x64 -d "PayloadDir=$payload" -o $output
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+$outputs = @(
+    (Join-Path $release 'FrameGrab-1.0.3-portable.zip'),
+    (Join-Path $release 'FrameGrab-1.0.3-x64-machine.msi'),
+    (Join-Path $release 'FrameGrab-1.0.3-x64-user.msi')
+)
+$checksumLines = foreach ($file in $outputs) {
+    if (!(Test-Path -LiteralPath $file)) { throw "Missing release output: $file" }
+    $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    "$hash  $([IO.Path]::GetFileName($file))"
+}
+[IO.File]::WriteAllLines((Join-Path $release 'SHA256SUMS.txt'), $checksumLines, [Text.UTF8Encoding]::new($false))
 Get-ChildItem $release -Filter '*.msi' | Select-Object Name, Length

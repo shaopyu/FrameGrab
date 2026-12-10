@@ -1,0 +1,27 @@
+[package]
+name = "framegrab-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+crossbeam-channel.workspace = true
+directories.workspace = true
+eframe.workspace = true
+egui.workspace = true
+framegrab-core = { path = "../framegrab-core" }
+framegrab-mpv = { path = "../framegrab-mpv" }
+image.workspace = true
+raw-window-handle.workspace = true
+rfd.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+
+[[bin]]
+name = "FrameGrab"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

@@ -4,30 +4,33 @@
 
 ## 项目定位
 
-FrameGrab 是 Windows 10/11 x64 原生视频自动截图工具。
+FrameGrab 是 Windows 10/11 x64 视频自动截图工具。
 
-- 使用 C++20、Win32、Direct2D/DirectWrite。
-- 播放器和截图引擎是动态链接的 LGPL libmpv 0.42。
+- 默认实现使用 Rust 2024、egui/eframe 和动态链接的 LGPL libmpv 0.42。
+- 旧 C++20/Win32/Direct2D 实现保留在 `src/`，作为迁移参考和临时回退。
 - 不使用 Electron、Chromium、Node.js UI、WebView 或 .NET UI。
-- 优先保证体积小、启动快、交互响应快。
-- HDR/Dolby Vision 在支持的显示器上直通预览；截图统一输出兼容性优先的 8-bit sRGB SDR 图片。
+- 优先保证交互响应、Unicode 路径正确和可发布性，同时控制安装包体积。
+- HDR/Dolby Vision 在支持的 Windows 显示器上通过 D3D11 直通预览；截图统一输出兼容性优先的 8-bit sRGB SDR 图片。
 - 支持嵌入字幕轨选择、单张截图、按数量自动均分截图和自定义时间点截图。
 
 ## 代码结构
 
-- `src/`：应用入口、Win32 UI、libmpv 控制、截图任务和时间工具。
-- `tests/`：不依赖播放器的核心逻辑测试。
+- `crates/framegrab-core/`：平台无关的时间、路径、设置和自动均分逻辑。
+- `crates/framegrab-mpv/`：libmpv 动态加载、FFI、命令和事件封装。
+- `crates/framegrab-app/`：Rust 主程序、egui UI、截图任务和平台预览表面。
+- `src/`、`tests/`、`CMakeLists.txt`：旧 C++/Win32 实现及其测试，非默认构建路径。
 - `resources/`：Windows 资源、Logo 源图和生成后的图标。
-- `scripts/`：依赖下载、构建、图标生成和 MSI 打包脚本。
+- `scripts/`：依赖下载、Rust/C++ 构建、图标生成和 MSI 打包脚本。
 - `packaging/`：当前用户和所有用户两个 WiX 安装包定义。
-- `third_party/`、`build-*/`、`tools/`、`release/portable/`、ZIP/MSI：本地生成或下载内容，不应提交。
+- `third_party/`、`build-*/`、`target/`、`tools/`、`release/portable/`、ZIP/MSI：本地生成或下载内容，不应提交。
 
 ## 构建与测试
 
 环境要求：
 
 - Windows 10/11 x64
-- WinLibs MinGW-w64 UCRT/POSIX，包含 CMake 和 Ninja
+- Rustup，Windows 构建使用 `stable-x86_64-pc-windows-gnu`
+- WinLibs MinGW-w64 UCRT/POSIX
 - PowerShell 7
 
 常用命令：
@@ -36,8 +39,14 @@ FrameGrab 是 Windows 10/11 x64 原生视频自动截图工具。
 # 下载并校验 pin 的 libmpv 依赖
 .\scripts\bootstrap.ps1
 
-# 完整构建、运行单元测试并生成便携 ZIP
+# 构建 Rust release、运行 workspace 测试并生成便携 ZIP
 .\scripts\build.ps1 -BuildDir build-framegrab
+
+# 仅运行 Rust 测试
+rustup run stable-x86_64-pc-windows-gnu cargo test --workspace --locked
+
+# 构建旧 C++ 实现（仅回退/对照）
+.\scripts\build-cpp.ps1 -BuildDir build-framegrab-cpp
 
 # 构建两种 MSI，需要 tools\wix4 中可用的 WiX 4 运行时
 .\scripts\package.ps1
@@ -45,21 +54,23 @@ FrameGrab 是 Windows 10/11 x64 原生视频自动截图工具。
 
 验证要求：
 
-- 修改截图时间计算、时间格式解析、文件名或路径逻辑时，更新 `tests/core_tests.cpp`。
-- 提交前至少运行 `core_tests.exe`。
+- 修改时间计算、时间格式解析、文件名或路径逻辑时，更新 `framegrab-core` 单元测试。
+- 提交前至少运行 `cargo test --workspace --locked`，并运行 `cargo clippy --workspace --all-targets -- -D warnings`。
 - 修改播放、seek、截图、字幕或资源文件时，尽可能使用真实视频做手工验证。
+- 批量截图必须验证目标帧确实变化或稳定后才会写文件，不能退化为仅等待固定时间。
 - 修改 HDR/Dolby Vision 处理时，必须分别验证 SDR 截图输出不会携带 HDR 色彩标签。
 - 修改安装包时，验证当前用户 MSI 的安装、启动、卸载和升级路径。
 
 已知构建环境问题：
 
-- 当前 MinGW `windres` 在包含中文的源码路径下可能报 `Bad file descriptor`。遇到此问题时，将源码复制到纯 ASCII 临时路径进行构建，再把生成物复制回项目；不要因此修改产品代码。
-- 不要复用从其他绝对路径迁移过来的 `CMakeCache.txt`。路径变化后使用新的 `build-*` 目录重新配置。
+- 当前 MinGW `windres` 在包含中文的源码路径下可能报 `Bad file descriptor`。`scripts/build.ps1` 会通过临时 ASCII 盘符映射规避，不要因此修改产品代码。
+- 不要复用从其他绝对路径迁移过来的 `CMakeCache.txt`。
+- Rust `target/` 不应提交，构建脚本默认使用 `build-framegrab/` 作为 `CARGO_TARGET_DIR`。
 
 ## 修改约束
 
-- 保持原生实现；不要引入 Electron、WebView 或依赖大型 UI 运行时。
-- 不要移除 libmpv 动态链接方案，也不要提交 `libmpv-2.dll`、导入库或下载压缩包。
+- 保持原生桌面实现；不要引入 Electron、WebView 或浏览器运行时。
+- 不要移除 libmpv 动态加载方案，也不要提交 `libmpv-2.dll`、导入库或下载压缩包。
 - UI、日志、错误提示使用简体中文。
 - 所有路径和用户可见文本必须正确支持 Unicode。
 - 中文路径、空格路径和长路径必须继续可用。
@@ -69,6 +80,14 @@ FrameGrab 是 Windows 10/11 x64 原生视频自动截图工具。
 - 用户时间点超过视频时长时应拒绝，不应静默截断。
 - 文件名、重名处理、设置持久化和安装路径变化时，需要同步更新文档和测试。
 - 不要在源码、脚本、测试或文档中写入真实凭据、token、密码或私有服务器信息。
+
+## 平台边界
+
+- `crates/framegrab-app/src/preview.rs` 是预览窗口的平台适配层。
+- Windows 使用 Win32 子窗口和 libmpv `wid`。
+- Linux 首版优先实现 X11/XWayland 子窗口；原生 Wayland 需要单独验证 render API 或合成器表面方案。
+- macOS 后续实现 NSView/libmpv 表面，并补充签名、公证和 Universal Binary 构建。
+- 新增平台逻辑时优先放到平台模块，不要把平台 API 分散写入截图或时间逻辑。
 
 ## Logo 和资源
 
@@ -84,7 +103,7 @@ FrameGrab 是 Windows 10/11 x64 原生视频自动截图工具。
 
 ## 发布
 
-- 版本号目前位于 `CMakeLists.txt`、`resources/app.rc` 和两个 WiX 定义文件中，发布前统一修改。
+- 当前版本号位于 `Cargo.toml`、`crates/framegrab-app/build.rs`、旧 C++ 资源和两个 WiX 定义文件中，发布前统一修改。
 - 发布文件命名使用 `FrameGrab-<version>-...`。
 - 发布产物包括：便携 ZIP、当前用户 MSI、所有用户 MSI。
 - 发布后更新并校验 `release/SHA256SUMS.txt`。
