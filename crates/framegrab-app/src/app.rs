@@ -24,6 +24,9 @@ enum Tab {
     Batch,
 }
 
+const NUMBER_INPUT_SIZE: Vec2 = Vec2::new(76.0, 28.0);
+const INPUT_HEIGHT: f32 = 28.0;
+
 #[derive(Debug, Clone)]
 struct SubtitleTrack {
     id: i64,
@@ -965,8 +968,8 @@ impl FrameGrabApp {
                             let text = self.settings.output_folder.to_string_lossy().into_owned();
                             let width = (ui.available_width() - 82.0).max(80.0);
                             ui.add_sized(
-                                [width, 28.0],
-                                egui::TextEdit::singleline(&mut text.clone()).interactive(false),
+                                [width, INPUT_HEIGHT],
+                                centered_singleline(&mut text.clone()).interactive(false),
                             );
                             if ui
                                 .add_sized([74.0, 28.0], egui::Button::new("浏览"))
@@ -999,7 +1002,8 @@ impl FrameGrabApp {
                         ui.add_space(16.0);
                         ui.label("质量");
                         let old_quality = self.quality_input;
-                        ui.add(
+                        ui.add_sized(
+                            NUMBER_INPUT_SIZE,
                             egui::DragValue::new(&mut self.quality_input)
                                 .range(1..=100)
                                 .speed(0.5),
@@ -1093,7 +1097,8 @@ impl FrameGrabApp {
             ui.horizontal(|ui| {
                 ui.label("截图数量");
                 let old_count = self.count_input;
-                ui.add(
+                ui.add_sized(
+                    NUMBER_INPUT_SIZE,
                     egui::DragValue::new(&mut self.count_input)
                         .range(1..=999)
                         .speed(1.0),
@@ -1106,8 +1111,8 @@ impl FrameGrabApp {
             ui.horizontal(|ui| {
                 let width = (ui.available_width() - 82.0).max(100.0);
                 ui.add_sized(
-                    [width, 28.0],
-                    egui::TextEdit::singleline(&mut self.time_input).hint_text("例如 00:25:00.000"),
+                    [width, INPUT_HEIGHT],
+                    centered_singleline(&mut self.time_input).hint_text("例如 00:25:00.000"),
                 );
                 if ui
                     .add_sized([74.0, 28.0], egui::Button::new("添加"))
@@ -1239,6 +1244,10 @@ impl Drop for FrameGrabApp {
     }
 }
 
+fn centered_singleline(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text).vertical_align(Align::Center)
+}
+
 fn install_style(ctx: &egui::Context) {
     ctx.all_styles_mut(|style| {
         style.spacing.item_spacing = Vec2::new(8.0, 8.0);
@@ -1330,5 +1339,64 @@ fn theme_name(theme: ThemeMode) -> &'static str {
         ThemeMode::System => "跟随系统",
         ThemeMode::Dark => "深色",
         ThemeMode::Light => "浅色",
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+
+    #[test]
+    fn numeric_input_keeps_fixed_size_in_button_and_edit_modes() {
+        let context = egui::Context::default();
+        install_style(&context);
+        let mut value = 4_u32;
+        let mut first_id = None;
+        let mut inner_widths = Vec::new();
+
+        for frame in 0..2 {
+            let mut width = None;
+            let _ = context.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        let response = ui.add_sized(
+                            NUMBER_INPUT_SIZE,
+                            egui::DragValue::new(&mut value).range(1..=999),
+                        );
+                        width = Some(response.rect.width());
+                        first_id.get_or_insert(response.id);
+                    });
+                });
+            });
+            inner_widths.push(width.expect("数值输入框应完成布局"));
+            if frame == 0 {
+                context.memory_mut(|memory| memory.request_focus(first_id.expect("已有控件 ID")));
+            }
+        }
+
+        let edit_margin = 2.0 * context.style().spacing.button_padding.x;
+        let visual_widths = [inner_widths[0], inner_widths[1] + edit_margin];
+        assert_eq!(visual_widths[0], NUMBER_INPUT_SIZE.x);
+        assert_eq!(visual_widths[1], NUMBER_INPUT_SIZE.x);
+        assert!(context.memory(|memory| memory.has_focus(first_id.expect("已有控件 ID"))));
+    }
+
+    #[test]
+    fn singleline_text_is_vertically_centered() {
+        let context = egui::Context::default();
+        let mut text = String::new();
+        let mut vertical_delta = None;
+
+        let _ = context.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let output = centered_singleline(&mut text)
+                    .min_size(Vec2::new(180.0, INPUT_HEIGHT))
+                    .show(ui);
+                let text_center = output.galley_pos.y + output.galley.size().y / 2.0;
+                vertical_delta = Some((text_center - output.response.rect.center().y).abs());
+            });
+        });
+
+        assert!(vertical_delta.expect("文本输入框应完成布局") < 0.5);
     }
 }
