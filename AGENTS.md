@@ -4,13 +4,13 @@
 
 ## 项目定位
 
-FrameGrab 是 Windows 10/11 x64 视频自动截图工具。
+FrameGrab 是 Windows 10/11 x64 与 Linux 视频自动截图工具；当前 Linux 验收平台为 Ubuntu 26.10、GNOME 原生 Wayland。
 
-- 默认实现使用 Rust 2024、egui/eframe 和动态链接的 LGPL libmpv 0.42。
+- 默认实现使用 Rust 2024、egui/eframe 和动态加载的 LGPL libmpv；Windows 发布包使用 0.42，Linux 使用系统 libmpv SONAME。
 - 旧 C++20/Win32/Direct2D 实现保留在 `src/`，作为迁移参考和临时回退。
 - 不使用 Electron、Chromium、Node.js UI、WebView 或 .NET UI。
 - 优先保证交互响应、Unicode 路径正确和可发布性，同时控制安装包体积。
-- HDR/Dolby Vision 在支持的 Windows 显示器上通过 D3D11 直通预览；截图统一输出兼容性优先的 8-bit sRGB SDR 图片。
+- Windows HDR/Dolby Vision 通过 D3D11 直通预览；Linux 通过 libmpv OpenGL render API 预览。截图统一输出兼容性优先的 8-bit sRGB SDR 图片，不得携带 HDR 色彩标签。
 - 支持嵌入字幕轨选择、单张截图、按数量自动均分截图和自定义时间点截图。
 
 ## 代码结构
@@ -28,12 +28,12 @@ FrameGrab 是 Windows 10/11 x64 视频自动截图工具。
 
 环境要求：
 
-- Windows 10/11 x64
-- Rustup，Windows 构建使用 `stable-x86_64-pc-windows-gnu`
-- WinLibs MinGW-w64 UCRT/POSIX
-- PowerShell 7
+- Windows 10/11 x64 或 Ubuntu 26.10 x64
+- Rustup stable；Windows 构建使用 `stable-x86_64-pc-windows-gnu`
+- Windows 需要 WinLibs MinGW-w64 UCRT/POSIX 和 PowerShell 7
+- Linux 需要 `build-essential pkg-config`、EGL/GL、Wayland/X11 开发包和系统 libmpv
 
-常用命令：
+Windows 常用命令：
 
 ```powershell
 # 下载并校验 pin 的 libmpv 依赖
@@ -52,6 +52,25 @@ rustup run stable-x86_64-pc-windows-gnu cargo test --workspace --locked
 .\scripts\package.ps1
 ```
 
+Linux 常用命令：
+
+```bash
+# Ubuntu 26.10 包名：libmpv2 / libmpv-dev，实际 SONAME 为 libmpv.so.2
+sudo apt update
+sudo apt install -y \
+  build-essential pkg-config cmake ninja-build git \
+  libmpv2 libmpv-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+  libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev \
+  libxcb-shape0-dev libxcb-xfixes0-dev libegl1-mesa-dev libgl1-mesa-dev
+
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+cargo build --release -p framegrab-app
+```
+
+Linux 启动前必须确认 `XDG_SESSION_TYPE=wayland`，且 `ldconfig -p | grep libmpv` 能找到 `libmpv.so.2`、`libmpv.so.1` 或兼容 SONAME。使用 `LIBMPV_PATH` 时可覆盖动态库路径。
+
 验证要求：
 
 - 修改时间计算、时间格式解析、文件名或路径逻辑时，更新 `framegrab-core` 单元测试。
@@ -59,6 +78,8 @@ rustup run stable-x86_64-pc-windows-gnu cargo test --workspace --locked
 - 修改播放、seek、截图、字幕或资源文件时，尽可能使用真实视频做手工验证。
 - 批量截图必须验证目标帧确实变化或稳定后才会写文件，不能退化为仅等待固定时间。
 - 修改 HDR/Dolby Vision 处理时，必须分别验证 SDR 截图输出不会携带 HDR 色彩标签。
+- 修改 Linux 预览、libmpv render API 或 GL 纹理时，必须在原生 Wayland 会话验证窗口创建、播放、缩放/最小化恢复、100%/150% 缩放和关闭退出。
+- 截图任务期间必须继续推进 render context update，且 UI 不得阻塞在普通 libmpv 属性读取上，否则 GPU 截图可能与 render 线程互相等待。
 - 修改安装包时，验证当前用户 MSI 的安装、启动、卸载和升级路径。
 
 已知构建环境问题：
@@ -84,8 +105,8 @@ rustup run stable-x86_64-pc-windows-gnu cargo test --workspace --locked
 ## 平台边界
 
 - `crates/framegrab-app/src/preview.rs` 是预览窗口的平台适配层。
-- Windows 使用 Win32 子窗口和 libmpv `wid`。
-- Linux 首版优先实现 X11/XWayland 子窗口；原生 Wayland 需要单独验证 render API 或合成器表面方案。
+- Windows 使用 Win32 子窗口、libmpv `wid` 和 D3D11。
+- Linux 使用 libmpv OpenGL render API 渲染到 eframe glow FBO/纹理，不依赖 `wid`；原生 Wayland 是正式路径，XWayland 不作为最终预览方案。
 - macOS 后续实现 NSView/libmpv 表面，并补充签名、公证和 Universal Binary 构建。
 - 新增平台逻辑时优先放到平台模块，不要把平台 API 分散写入截图或时间逻辑。
 

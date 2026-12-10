@@ -369,6 +369,26 @@ mod tests {
     }
 
     #[test]
+    fn appends_suffix_on_capture_name_collision() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock should be after unix epoch")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "framegrab-capture-collision-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).expect("create temporary capture directory");
+
+        let first = make_capture_path(&directory, "demo", "single", 1, 5.0, ImageFormat::Png);
+        std::fs::write(&first, b"capture").expect("create first capture");
+        let second = make_capture_path(&directory, "demo", "single", 1, 5.0, ImageFormat::Png);
+        assert!(second.ends_with("demo_single_01_00-00-05.000_2.png"));
+
+        std::fs::remove_dir_all(directory).expect("remove temporary capture directory");
+    }
+
+    #[test]
     fn settings_round_trip() {
         let settings = Settings {
             output_folder: PathBuf::from("captures"),

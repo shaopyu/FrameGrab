@@ -15,12 +15,14 @@ fn main() -> eframe::Result<()> {
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size([1280.0, 820.0])
         .with_min_inner_size([900.0, 600.0])
-        .with_title("帧取 FrameGrab");
+        .with_title("帧取 FrameGrab")
+        .with_app_id("framegrab");
     if let Some(icon) = load_window_icon() {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions {
         viewport,
+        renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
 

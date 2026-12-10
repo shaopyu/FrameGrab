@@ -218,3 +218,24 @@ pub fn times_over_duration(times: &[f64], duration: f64) -> Option<f64> {
     }
     times.iter().copied().find(|seconds| *seconds > duration)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::times_over_duration;
+
+    #[test]
+    fn rejects_times_after_duration() {
+        assert_eq!(times_over_duration(&[1.0, 12.5], 12.0), Some(12.5));
+    }
+
+    #[test]
+    fn accepts_time_equal_to_duration() {
+        assert_eq!(times_over_duration(&[6.0, 12.0], 12.0), None);
+    }
+
+    #[test]
+    fn rejects_times_when_duration_is_unavailable() {
+        assert_eq!(times_over_duration(&[1.0, 2.0], f64::NAN), Some(1.0));
+        assert_eq!(times_over_duration(&[1.0, 2.0], 0.0), Some(1.0));
+    }
+}

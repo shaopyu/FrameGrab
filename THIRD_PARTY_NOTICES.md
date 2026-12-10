@@ -1,22 +1,43 @@
 # 第三方组件说明
 
-## libmpv 0.42.0
+## libmpv
 
-本应用动态链接官方 libmpv 0.42.0 x86_64 LGPL 构建中的 `libmpv-2.dll`。
+FrameGrab 不静态链接 libmpv，运行时通过 `libloading` 动态加载。
+
+### Windows
+
+Windows 发布包使用官方 libmpv 0.42.0 x86_64 LGPL 构建中的 `libmpv-2.dll`。
+
+### Linux
+
+Linux 使用发行版提供的系统 libmpv，应用本身不随包分发 `libmpv.so`。动态加载顺序为：
+
+1. `LIBMPV_PATH`
+2. `libmpv.so.2`
+3. `libmpv.so.1`
+4. `libmpv.so`
+
+Ubuntu 26.10 软件仓库提供 `libmpv2` / `libmpv-dev` 0.41.0，实际 SONAME 为 `libmpv.so.2`。
 
 - 项目主页：https://github.com/mpv-player/mpv
-- 许可证：LGPL-3.0-or-later（以随包 `LICENSE.LGPL` 为准）
-- 用户可以在不修改应用主体的情况下替换同 ABI 版本的 `libmpv-2.dll`。
+- 许可证：LGPL-3.0-or-later（以发行版或随包 `LICENSE.LGPL` 为准）
+- 用户可以在不修改应用主体的情况下替换同 ABI 版本的 libmpv。
 
 ## Rust 依赖
 
 Rust 依赖由 `Cargo.lock` 固定。主要运行时依赖包括：
 
-- eframe / egui / winit / glow：MIT 或 Apache-2.0
+- eframe / egui / eframe glow / glow：MIT 或 Apache-2.0
+- winit、glutin：MIT 或 Apache-2.0
 - rfd、directories、crossbeam-channel、image：MIT 或 Apache-2.0
 - libloading：ISC
+- libc：MIT 或 Apache-2.0
 - windows crate：MIT 或 Apache-2.0
 
 各依赖的完整许可证文本可在其 crates.io 发布包中查看。
+
+## 系统图形与窗口组件
+
+Linux 版本运行时使用系统提供的 EGL、OpenGL、Wayland 和 XKB 组件。它们不随 FrameGrab 源码提交；安装和许可证由对应发行版软件包管理。
 
 本应用不包含 Electron、Chromium、Node.js 或 .NET UI 运行时。

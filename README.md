@@ -4,36 +4,38 @@
 
 # 帧取 FrameGrab
 
-Windows 10/11 x64 视频截帧工具，使用 Rust 2024、egui/eframe 和动态链接的 LGPL libmpv。应用保持原生桌面进程，不使用 Electron、Chromium、Node.js UI、WebView 或 .NET UI。
+Windows 10/11 x64 与 Linux 视频截帧工具，使用 Rust 2024、egui/eframe 和动态加载的 LGPL libmpv。应用保持原生桌面进程，不使用 Electron、Chromium、Node.js UI、WebView 或 .NET UI。
 
-> 当前重构分支以 Rust 为默认实现。原有 C++/Win32 实现暂时保留在 `src/`，可通过 `scripts/build-cpp.ps1` 构建，完成功能验收后再移除。
+> Windows 默认使用 Win32 子窗口 + libmpv `wid` + D3D11。Linux 使用 libmpv render API + egui glow 离屏纹理，在原生 Wayland（GNOME）会话中无需 XWayland。旧 C++/Win32 实现保留在 `src/`，仅作为迁移参考和临时回退。
 
 ## 功能
 
 - 拖放或打开本地视频。
 - AVC / HEVC，以及 libmpv 支持的 MP4、MKV、MOV、TS、WebM 等容器。
-- HDR / HLG / Dolby Vision 由 libmpv/libplacebo 解码；Windows HDR 显示器继续使用 D3D11 直通预览，截图统一输出兼容性优先的 SDR PNG/JPEG/WebP。
+- HDR / HLG / Dolby Vision 由 libmpv/libplacebo 解码；Windows HDR 显示器继续使用 D3D11 直通预览，Linux 使用 OpenGL render API。截图统一输出兼容性优先的 8-bit SDR PNG/JPEG/WebP，不携带 HDR 色彩标签。
 - 内嵌字幕检测、开关和轨道选择，支持文字字幕和 PGS 位图字幕。
 - 单张截图、按数量自动均分、多自定义时间点截图；自定义点可预览。
 - 输出目录可选择指定文件夹，或直接保存到源视频所在目录。
 - 支持浅色、深色和跟随系统三种主题。
-- 设置保存在 `%LocalAppData%\FrameGrab\settings.ini`。
+- 设置文件：
+  - Windows：`%LocalAppData%\FrameGrab\settings.ini`
+  - Linux：`$XDG_CONFIG_HOME/FrameGrab/settings.ini`，通常为 `~/.config/FrameGrab/settings.ini`
 
 ## Rust 架构
 
 - `crates/framegrab-core/`：时间、自动均分、文件名、设置模型等平台无关逻辑。
-- `crates/framegrab-mpv/`：libmpv 动态加载、FFI 安全封装、播放命令和事件。
-- `crates/framegrab-app/`：egui 界面、截图任务、字幕控制、平台预览窗口。
+- `crates/framegrab-mpv/`：libmpv 动态加载、FFI 安全封装、播放命令、事件和 OpenGL render API。
+- `crates/framegrab-app/`：egui 界面、截图任务、字幕控制、平台预览层。
 - `src/`：旧 C++/Win32 实现，作为迁移参考和临时回退。
 
 更多结构说明见 `ARCHITECTURE.md`。
 
-## 构建
+## Windows 构建
 
 环境要求：
 
 - Windows 10/11 x64
-- Rustup，默认使用 `stable-x86_64-pc-windows-gnu` 工具链
+- Rustup，交叉构建工具链 `stable-x86_64-pc-windows-gnu`
 - WinLibs MinGW-w64 UCRT/POSIX
 - PowerShell 7
 
@@ -62,10 +64,68 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT --scope user
 .\scripts\build-cpp.ps1 -BuildDir build-framegrab-cpp
 ```
 
+## Linux（Ubuntu 26.10 / GNOME Wayland）构建
+
+当前 Linux 预览只在原生 Wayland 会话中启用。应用会检查窗口的 Wayland display handle；X11/XWayland 不作为最终预览方案。
+
+Ubuntu 26.10 实际软件包名称与版本经 `apt-cache policy` 核对：
+
+```bash
+sudo apt update
+sudo apt install -y \
+  build-essential pkg-config cmake ninja-build git \
+  libmpv2 libmpv-dev \
+  libxkbcommon-dev libwayland-dev wayland-protocols \
+  libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev \
+  libxcb-shape0-dev libxcb-xfixes0-dev \
+  libegl1-mesa-dev libgl1-mesa-dev
+```
+
+安装 Rust stable 与检查组件：
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+rustup default stable
+rustup component add rustfmt clippy
+```
+
+启动前确认原生 Wayland 与 libmpv SONAME：
+
+```bash
+echo "$XDG_SESSION_TYPE"          # 应输出 wayland
+ldconfig -p | grep libmpv         # 应找到 libmpv.so.2（或其他兼容 SONAME）
+```
+
+构建和检查：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+cargo build --release -p framegrab-app
+```
+
+运行：
+
+```bash
+cargo run --release -p framegrab-app -- "/path/to/video.mkv"
+```
+
+动态库查找顺序：
+
+1. `LIBMPV_PATH`
+2. 可执行文件目录中的 `libmpv.so.2`、`libmpv.so.1`、`libmpv.so`
+3. 系统动态加载器中的 `libmpv.so.2`、`libmpv.so.1`、`libmpv.so`
+
+Ubuntu 26.10 仓库采用 libmpv 0.41 / `libmpv.so.2`；Windows 发布包继续使用项目 pin 的 libmpv 0.42。应用不静态链接，也不提交系统 `libmpv.so`。
+
 ## 跨平台状态
 
-Rust 核心和 libmpv 封装已经与 Win32 UI 解耦。当前完成的是 Windows 预览窗口适配；Linux/X11、原生 Wayland 和 macOS 的预览表面仍需分别实现和验证。
+- Windows 10/11：保留 Win32 子窗口、`wid` 和 D3D11 预览方案。
+- Linux：已实现原生 Wayland + OpenGL render API + egui glow 纹理预览；不支持原生 Wayland 时直接给出中文错误，不回退到 XWayland。
+- macOS：仅保留未来 NSView/libmpv 表面适配边界，尚未实现。
 
 ## 合法性说明
 
-应用主体动态加载 LGPL libmpv。参见 `release/portable/LICENSE.LGPL` 和 `release/portable/THIRD_PARTY_NOTICES.md`。Rust 依赖及其许可证记录在 `Cargo.lock` 和各依赖包中。
+应用主体动态加载 LGPL libmpv。Windows 随包 LGPL 文本见 `release/portable/LICENSE.LGPL` 和 `release/portable/THIRD_PARTY_NOTICES.md`。Linux 使用系统安装的 libmpv；Rust 依赖及其许可证记录在 `Cargo.lock` 和各依赖包中。

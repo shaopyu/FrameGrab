@@ -12,6 +12,7 @@ eframe.workspace = true
 egui.workspace = true
 framegrab-core = { path = "../framegrab-core" }
 framegrab-mpv = { path = "../framegrab-mpv" }
+glow.workspace = true
 image.workspace = true
 raw-window-handle.workspace = true
 rfd.workspace = true

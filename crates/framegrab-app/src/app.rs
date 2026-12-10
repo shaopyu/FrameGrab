@@ -13,7 +13,6 @@ use framegrab_core::{
     containing_directory, format_time, parse_time,
 };
 use framegrab_mpv::{Event, Mpv};
-use raw_window_handle::HasWindowHandle;
 
 use crate::capture::{self, CaptureMessage, CaptureRequest, CaptureTask};
 use crate::preview::PreviewSurface;
@@ -69,6 +68,8 @@ pub struct FrameGrabApp {
     status_error: bool,
     capture: Option<CaptureTask>,
     capture_progress: Option<(usize, usize)>,
+    preview_error: Option<String>,
+    closing: bool,
     _last_frame: Instant,
 }
 
@@ -79,10 +80,13 @@ impl FrameGrabApp {
         cc.egui_ctx.set_theme(egui::ThemePreference::System);
 
         let settings = settings_store::load();
-        let preview = match cc.window_handle() {
-            Ok(handle) => PreviewSurface::new(handle.as_raw()).ok(),
-            Err(_) => None,
-        };
+        let preview_result = PreviewSurface::new(cc);
+        let preview_error = preview_result.as_ref().err().cloned();
+        let preview = preview_result.ok();
+        let initial_status = preview_error
+            .as_ref()
+            .map(|error| format!("视频预览初始化失败：{error}"))
+            .unwrap_or_else(|| "打开视频或拖放文件到窗口".to_owned());
 
         Self {
             count_input: settings.auto_count,
@@ -108,10 +112,12 @@ impl FrameGrabApp {
             custom_times: Vec::new(),
             custom_selected: None,
             time_input: String::new(),
-            status: "打开视频或拖放文件到窗口".to_owned(),
-            status_error: false,
+            status: initial_status,
+            status_error: preview_error.is_some(),
             capture: None,
             capture_progress: None,
+            preview_error,
+            closing: false,
             _last_frame: Instant::now(),
         }
     }
@@ -182,7 +188,7 @@ impl FrameGrabApp {
             return false;
         };
 
-        let player = match Mpv::new(Some(preview.window_id())) {
+        let player = match preview.create_player(ctx) {
             Ok(player) => Arc::new(player),
             Err(error) => {
                 self.set_status(format!("libmpv 初始化失败：{error}"), true);
@@ -295,7 +301,7 @@ impl FrameGrabApp {
             }
         }
 
-        if self.file_loaded && self.subtitle_tracks.is_empty() {
+        if self.capture.is_none() && self.file_loaded && self.subtitle_tracks.is_empty() {
             if let Some(until) = self.subtitle_retry_until {
                 if Instant::now() < until && Instant::now() >= self.subtitle_retry_at {
                     self.subtitle_retry_at = Instant::now() + Duration::from_millis(250);
@@ -419,7 +425,7 @@ impl FrameGrabApp {
     }
 
     fn playback_snapshot(&mut self) {
-        if !self.file_loaded {
+        if !self.file_loaded || self.capture.is_some() || self.closing {
             return;
         }
         let Some(player) = self.player.as_ref() else {
@@ -551,6 +557,13 @@ impl FrameGrabApp {
         }
     }
 
+    fn cancel_capture(&mut self) {
+        if let Some(task) = self.capture.as_ref() {
+            task.cancel();
+            self.set_status("正在取消截图任务...", false);
+        }
+    }
+
     fn stop_capture(&mut self) {
         if let Some(mut task) = self.capture.take() {
             task.cancel();
@@ -656,6 +669,10 @@ impl FrameGrabApp {
                 .find(|path| path.is_file())
         });
         if let Some(path) = dropped {
+            if self.capture.is_some() {
+                self.set_status("截图任务进行中，完成或取消后再打开其他视频", true);
+                return;
+            }
             self.open_video(path, ctx);
         }
     }
@@ -699,7 +716,10 @@ impl FrameGrabApp {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
-                            .add_sized([112.0, 32.0], egui::Button::new("打开视频"))
+                            .add_enabled(
+                                self.capture.is_none() && !self.closing,
+                                egui::Button::new("打开视频").min_size(Vec2::new(112.0, 32.0)),
+                            )
                             .clicked()
                         {
                             self.choose_video(ctx);
@@ -734,7 +754,7 @@ impl FrameGrabApp {
             });
     }
 
-    fn preview_panel(&mut self, ctx: &egui::Context) {
+    fn preview_panel(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let dark = ctx.theme() == egui::Theme::Dark;
         let background = if dark {
             Color32::from_rgb(13, 16, 22)
@@ -772,13 +792,24 @@ impl FrameGrabApp {
                     );
                 }
 
+                let paint_result = match self.preview.as_mut() {
+                    Some(preview) => preview.paint(ui, rect, frame, self.player.as_deref()),
+                    None => Ok(()),
+                };
+                if let Err(error) = paint_result {
+                    if self.preview_error.as_deref() != Some(error.as_str()) {
+                        self.preview_error = Some(error.clone());
+                        self.set_status(format!("视频预览失败：{error}"), true);
+                    }
+                }
+
                 ui.add_space(10.0);
                 self.transport_controls(ui);
             });
     }
 
     fn transport_controls(&mut self, ui: &mut egui::Ui) {
-        let enabled = self.file_loaded;
+        let enabled = self.file_loaded && self.capture.is_none() && !self.closing;
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
@@ -876,21 +907,32 @@ impl FrameGrabApp {
                             .unwrap_or_else(|| "关闭".to_owned())
                     };
                     let old_subtitle = self.subtitle_selection;
-                    egui::ComboBox::from_id_salt("subtitle")
-                        .width(ui.available_width())
-                        .selected_text(subtitle_text)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.subtitle_selection, 0, "关闭");
-                            for (index, track) in self.subtitle_tracks.iter().enumerate() {
-                                ui.selectable_value(
-                                    &mut self.subtitle_selection,
-                                    index + 1,
-                                    &track.label,
-                                );
-                            }
-                        });
+                    ui.add_enabled_ui(self.capture.is_none(), |ui| {
+                        egui::ComboBox::from_id_salt("subtitle")
+                            .width(ui.available_width())
+                            .selected_text(subtitle_text)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.subtitle_selection, 0, "关闭");
+                                for (index, track) in self.subtitle_tracks.iter().enumerate() {
+                                    ui.selectable_value(
+                                        &mut self.subtitle_selection,
+                                        index + 1,
+                                        &track.label,
+                                    );
+                                }
+                            });
+                    });
                     if old_subtitle != self.subtitle_selection {
                         self.apply_subtitle_selection();
+                        let label = if self.subtitle_selection == 0 {
+                            "关闭".to_owned()
+                        } else {
+                            self.subtitle_tracks
+                                .get(self.subtitle_selection - 1)
+                                .map(|track| track.label.clone())
+                                .unwrap_or_else(|| "关闭".to_owned())
+                        };
+                        self.set_status(format!("内嵌字幕：{label}"), false);
                     }
 
                     ui.add_space(14.0);
@@ -1003,10 +1045,7 @@ impl FrameGrabApp {
                         );
                     }
                     if self.capture.is_some() && ui.button("取消截图").clicked() {
-                        if let Some(task) = self.capture.as_ref() {
-                            task.cancel();
-                        }
-                        self.set_status("正在取消任务...", false);
+                        self.cancel_capture();
                     }
                 });
             });
@@ -1081,7 +1120,10 @@ impl FrameGrabApp {
                 if ui.button("添加当前位置").clicked() {
                     self.add_current_time();
                 }
-                if ui.button("预览").clicked() {
+                if ui
+                    .add_enabled(self.capture.is_none(), egui::Button::new("预览"))
+                    .clicked()
+                {
                     self.preview_custom_time();
                 }
                 if ui.button("删除").clicked() {
@@ -1137,7 +1179,7 @@ impl FrameGrabApp {
 }
 
 impl eframe::App for FrameGrabApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.apply_theme(ctx);
         self.handle_dropped_files(ctx);
         self.poll_events();
@@ -1150,19 +1192,42 @@ impl eframe::App for FrameGrabApp {
         }
 
         if ctx.input(|input| input.viewport().close_requested()) {
-            self.stop_capture();
+            if self.capture.is_some() {
+                if let Some(task) = self.capture.as_ref() {
+                    task.cancel();
+                }
+                self.closing = true;
+                self.set_status("正在取消截图并退出...", false);
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else {
+                self.shutdown_player();
+                self.save_settings();
+            }
+        }
+
+        if self.closing && self.capture.is_none() {
             self.shutdown_player();
             self.save_settings();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
         self.toolbar(ctx);
         self.settings_panel(ctx);
-        self.preview_panel(ctx);
+        self.preview_panel(ctx, frame);
 
-        if self.file_loaded || self.capture.is_some() {
+        if self.file_loaded || self.capture.is_some() || self.closing {
             ctx.request_repaint_after(Duration::from_millis(80));
         }
         self._last_frame = Instant::now();
+    }
+
+    fn on_exit(&mut self, gl: Option<&glow::Context>) {
+        self.stop_capture();
+        self.shutdown_player();
+        self.save_settings();
+        if let Some(preview) = self.preview.as_mut() {
+            preview.destroy(gl);
+        }
     }
 }
 

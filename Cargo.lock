@@ -992,6 +992,7 @@ dependencies = [
  "egui",
  "framegrab-core",
  "framegrab-mpv",
+ "glow",
  "image",
  "raw-window-handle",
  "rfd",
@@ -1007,6 +1008,7 @@ version = "1.0.3"
 name = "framegrab-mpv"
 version = "1.0.3"
 dependencies = [
+ "libc",
  "libloading",
  "thiserror 2.0.21",
 ]

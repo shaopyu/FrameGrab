@@ -1,4 +1,6 @@
 use std::ffi::{CStr, CString, c_char, c_double, c_int, c_void};
+#[cfg(target_os = "linux")]
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -14,8 +16,32 @@ const MPV_EVENT_SHUTDOWN: c_int = 1;
 const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_FILE_LOADED: c_int = 8;
 
+#[cfg(target_os = "linux")]
+const MPV_RENDER_PARAM_INVALID: c_int = 0;
+#[cfg(target_os = "linux")]
+const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
+#[cfg(target_os = "linux")]
+const MPV_RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
+#[cfg(target_os = "linux")]
+const MPV_RENDER_PARAM_OPENGL_FBO: c_int = 3;
+#[cfg(target_os = "linux")]
+const MPV_RENDER_PARAM_FLIP_Y: c_int = 4;
+#[cfg(target_os = "linux")]
+const MPV_RENDER_PARAM_WL_DISPLAY: c_int = 9;
+#[cfg(target_os = "linux")]
+const MPV_RENDER_PARAM_ADVANCED_CONTROL: c_int = 10;
+
+#[cfg(target_os = "linux")]
+pub const MPV_RENDER_UPDATE_FRAME: u64 = 1;
+
 #[repr(C)]
 struct MpvHandle {
+    _private: [u8; 0],
+}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct MpvRenderContext {
     _private: [u8; 0],
 }
 
@@ -36,6 +62,29 @@ struct MpvEventEndFile {
     playlist_insert_num_entries: c_int,
 }
 
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct MpvRenderParam {
+    param_type: c_int,
+    data: *mut c_void,
+}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct MpvOpenGlInitParams {
+    get_proc_address: Option<unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void>,
+    get_proc_address_ctx: *mut c_void,
+}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct MpvOpenGlFbo {
+    fbo: c_int,
+    width: c_int,
+    height: c_int,
+    internal_format: c_int,
+}
+
 type MpvCreate = unsafe extern "C" fn() -> *mut MpvHandle;
 type MpvInitialize = unsafe extern "C" fn(*mut MpvHandle) -> c_int;
 type MpvTerminateDestroy = unsafe extern "C" fn(*mut MpvHandle);
@@ -51,6 +100,24 @@ type MpvCommand = unsafe extern "C" fn(*mut MpvHandle, *const *const c_char) -> 
 type MpvWaitEvent = unsafe extern "C" fn(*mut MpvHandle, c_double) -> *mut MpvEvent;
 type MpvWakeup = unsafe extern "C" fn(*mut MpvHandle);
 type MpvErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
+#[cfg(target_os = "linux")]
+type MpvRenderContextCreate =
+    unsafe extern "C" fn(*mut *mut MpvRenderContext, *mut MpvHandle, *mut MpvRenderParam) -> c_int;
+#[cfg(target_os = "linux")]
+type MpvRenderContextSetUpdateCallback = unsafe extern "C" fn(
+    *mut MpvRenderContext,
+    Option<unsafe extern "C" fn(*mut c_void)>,
+    *mut c_void,
+);
+#[cfg(target_os = "linux")]
+type MpvRenderContextUpdate = unsafe extern "C" fn(*mut MpvRenderContext) -> u64;
+#[cfg(target_os = "linux")]
+type MpvRenderContextRender =
+    unsafe extern "C" fn(*mut MpvRenderContext, *mut MpvRenderParam) -> c_int;
+#[cfg(target_os = "linux")]
+type MpvRenderContextReportSwap = unsafe extern "C" fn(*mut MpvRenderContext);
+#[cfg(target_os = "linux")]
+type MpvRenderContextFree = unsafe extern "C" fn(*mut MpvRenderContext);
 
 struct MpvApi {
     _library: Library,
@@ -66,6 +133,18 @@ struct MpvApi {
     wait_event: MpvWaitEvent,
     wakeup: MpvWakeup,
     error_string: MpvErrorString,
+    #[cfg(target_os = "linux")]
+    render_context_create: MpvRenderContextCreate,
+    #[cfg(target_os = "linux")]
+    render_context_set_update_callback: MpvRenderContextSetUpdateCallback,
+    #[cfg(target_os = "linux")]
+    render_context_update: MpvRenderContextUpdate,
+    #[cfg(target_os = "linux")]
+    render_context_render: MpvRenderContextRender,
+    #[cfg(target_os = "linux")]
+    render_context_report_swap: MpvRenderContextReportSwap,
+    #[cfg(target_os = "linux")]
+    render_context_free: MpvRenderContextFree,
 }
 
 impl MpvApi {
@@ -88,6 +167,26 @@ impl MpvApi {
             let wait_event = *library.get::<MpvWaitEvent>(b"mpv_wait_event\0")?;
             let wakeup = *library.get::<MpvWakeup>(b"mpv_wakeup\0")?;
             let error_string = *library.get::<MpvErrorString>(b"mpv_error_string\0")?;
+            #[cfg(target_os = "linux")]
+            let render_context_create =
+                *library.get::<MpvRenderContextCreate>(b"mpv_render_context_create\0")?;
+            #[cfg(target_os = "linux")]
+            let render_context_set_update_callback = *library
+                .get::<MpvRenderContextSetUpdateCallback>(
+                    b"mpv_render_context_set_update_callback\0",
+                )?;
+            #[cfg(target_os = "linux")]
+            let render_context_update =
+                *library.get::<MpvRenderContextUpdate>(b"mpv_render_context_update\0")?;
+            #[cfg(target_os = "linux")]
+            let render_context_render =
+                *library.get::<MpvRenderContextRender>(b"mpv_render_context_render\0")?;
+            #[cfg(target_os = "linux")]
+            let render_context_report_swap =
+                *library.get::<MpvRenderContextReportSwap>(b"mpv_render_context_report_swap\0")?;
+            #[cfg(target_os = "linux")]
+            let render_context_free =
+                *library.get::<MpvRenderContextFree>(b"mpv_render_context_free\0")?;
 
             Ok(Self {
                 _library: library,
@@ -103,6 +202,18 @@ impl MpvApi {
                 wait_event,
                 wakeup,
                 error_string,
+                #[cfg(target_os = "linux")]
+                render_context_create,
+                #[cfg(target_os = "linux")]
+                render_context_set_update_callback,
+                #[cfg(target_os = "linux")]
+                render_context_update,
+                #[cfg(target_os = "linux")]
+                render_context_render,
+                #[cfg(target_os = "linux")]
+                render_context_report_swap,
+                #[cfg(target_os = "linux")]
+                render_context_free,
             })
         }
     }
@@ -120,7 +231,11 @@ fn candidate_library_paths() -> Vec<PathBuf> {
             #[cfg(target_os = "windows")]
             paths.push(dir.join("libmpv-2.dll"));
             #[cfg(target_os = "linux")]
-            paths.push(dir.join("libmpv.so.2"));
+            paths.extend([
+                dir.join("libmpv.so.2"),
+                dir.join("libmpv.so.1"),
+                dir.join("libmpv.so"),
+            ]);
             #[cfg(target_os = "macos")]
             paths.push(dir.join("libmpv.dylib"));
         }
@@ -129,7 +244,7 @@ fn candidate_library_paths() -> Vec<PathBuf> {
     #[cfg(target_os = "windows")]
     paths.extend(["libmpv-2.dll", "libmpv.dll"].map(PathBuf::from));
     #[cfg(target_os = "linux")]
-    paths.extend(["libmpv.so.2", "libmpv.so"].map(PathBuf::from));
+    paths.extend(["libmpv.so.2", "libmpv.so.1", "libmpv.so"].map(PathBuf::from));
     #[cfg(target_os = "macos")]
     paths.extend(["libmpv.dylib", "libmpv.2.dylib"].map(PathBuf::from));
     paths
@@ -156,6 +271,12 @@ pub enum MpvError {
     CreateFailed,
     #[error("libmpv 初始化失败：{0}")]
     InitializeFailed(String),
+    #[error("libmpv 渲染上下文创建失败：{0}")]
+    RenderContextFailed(String),
+    #[error("当前播放器未创建 OpenGL 渲染上下文")]
+    RenderContextUnavailable,
+    #[error("Linux OpenGL 加载器初始化失败：{0}")]
+    OpenGlLoaderFailed(String),
     #[error("libmpv 调用失败：{0}")]
     CallFailed(String),
 }
@@ -168,9 +289,97 @@ pub enum Event {
     EndFileError(String),
 }
 
+#[derive(Clone, Copy)]
+enum OutputMode {
+    NativeWindow(Option<u64>),
+    #[cfg(target_os = "linux")]
+    OpenGlWayland,
+}
+
+#[cfg(target_os = "linux")]
+struct RenderUpdateCallback {
+    notify: Box<dyn Fn() + Send + Sync>,
+}
+
+#[cfg(target_os = "linux")]
+struct MpvRenderState {
+    context: *mut MpvRenderContext,
+    _callback: Option<Box<RenderUpdateCallback>>,
+}
+
+#[cfg(target_os = "linux")]
+struct OpenGlProcLoader {
+    _egl: Library,
+    egl_get_proc_address: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+}
+
+#[cfg(target_os = "linux")]
+impl OpenGlProcLoader {
+    fn new() -> Result<Self, MpvError> {
+        let mut errors = Vec::new();
+        for name in ["libEGL.so.1", "libEGL.so"] {
+            match unsafe { Library::new(name) } {
+                Ok(egl) => {
+                    let symbol = unsafe {
+                        egl.get::<unsafe extern "C" fn(*const c_char) -> *mut c_void>(
+                            b"eglGetProcAddress\0",
+                        )
+                    }
+                    .map_err(|error| {
+                        MpvError::OpenGlLoaderFailed(format!(
+                            "{name}: 缺少 eglGetProcAddress：{error}"
+                        ))
+                    })?;
+                    let egl_get_proc_address = *symbol;
+                    return Ok(Self {
+                        _egl: egl,
+                        egl_get_proc_address,
+                    });
+                }
+                Err(error) => errors.push(format!("{name}: {error}")),
+            }
+        }
+        Err(MpvError::OpenGlLoaderFailed(errors.join("\n")))
+    }
+}
+
+#[cfg(target_os = "linux")]
+unsafe extern "C" fn load_gl_proc_address(
+    callback_ctx: *mut c_void,
+    name: *const c_char,
+) -> *mut c_void {
+    if callback_ctx.is_null() || name.is_null() {
+        return ptr::null_mut();
+    }
+
+    let loader = unsafe { &*callback_ctx.cast::<OpenGlProcLoader>() };
+    let address = unsafe { (loader.egl_get_proc_address)(name) };
+    if !address.is_null() {
+        return address;
+    }
+
+    // Some Mesa/GLVND core entry points are exported directly instead of being
+    // returned by eglGetProcAddress.
+    unsafe { libc::dlsym(libc::RTLD_DEFAULT, name) }
+}
+
+#[cfg(target_os = "linux")]
+unsafe extern "C" fn render_update_callback(callback_ctx: *mut c_void) {
+    if callback_ctx.is_null() {
+        return;
+    }
+
+    let callback = unsafe { &*callback_ctx.cast::<RenderUpdateCallback>() };
+    let _ = catch_unwind(AssertUnwindSafe(|| (callback.notify)()));
+}
+
 pub struct Mpv {
     api: MpvApi,
     handle: *mut MpvHandle,
+    #[cfg(target_os = "linux")]
+    render_state: Option<MpvRenderState>,
+    #[cfg(target_os = "linux")]
+    opengl_loader: Option<Box<OpenGlProcLoader>>,
 }
 
 unsafe impl Send for Mpv {}
@@ -178,14 +387,67 @@ unsafe impl Sync for Mpv {}
 
 impl Mpv {
     pub fn new(wid: Option<u64>) -> Result<Self, MpvError> {
+        Self::create(OutputMode::NativeWindow(wid))
+    }
+
+    #[cfg(target_os = "linux")]
+    /// Create a player backed by an externally rendered OpenGL texture.
+    ///
+    /// # Safety
+    ///
+    /// `wl_display` must point to the live Wayland display used by the current
+    /// OpenGL context, and the calling thread must have that OpenGL context
+    /// current for the duration of this call.
+    pub unsafe fn new_opengl_wayland<F>(
+        notify: F,
+        wl_display: *mut c_void,
+    ) -> Result<Self, MpvError>
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        let mut player = Self::create(OutputMode::OpenGlWayland)?;
+        let loader = Box::new(OpenGlProcLoader::new()?);
+        let render_context = unsafe {
+            player.create_render_context(
+                &*loader as *const OpenGlProcLoader as *mut c_void,
+                wl_display,
+            )?
+        };
+        let mut callback = Box::new(RenderUpdateCallback {
+            notify: Box::new(notify),
+        });
+        let callback_ptr = (&mut *callback as *mut RenderUpdateCallback).cast::<c_void>();
+        unsafe {
+            (player.api.render_context_set_update_callback)(
+                render_context,
+                Some(render_update_callback),
+                callback_ptr,
+            );
+        }
+        player.opengl_loader = Some(loader);
+        player.render_state = Some(MpvRenderState {
+            context: render_context,
+            _callback: Some(callback),
+        });
+        Ok(player)
+    }
+
+    fn create(output: OutputMode) -> Result<Self, MpvError> {
         let api = MpvApi::load()?;
         let handle = unsafe { (api.create)() };
         if handle.is_null() {
             return Err(MpvError::CreateFailed);
         }
 
-        let player = Self { api, handle };
-        player.set_builtin_options(wid);
+        let player = Self {
+            api,
+            handle,
+            #[cfg(target_os = "linux")]
+            render_state: None,
+            #[cfg(target_os = "linux")]
+            opengl_loader: None,
+        };
+        player.set_builtin_options(output);
         let result = unsafe { (player.api.initialize)(player.handle) };
         if result < 0 {
             return Err(MpvError::InitializeFailed(player.error_text(result)));
@@ -197,12 +459,11 @@ impl Mpv {
         Ok(player)
     }
 
-    fn set_builtin_options(&self, wid: Option<u64>) {
+    fn set_builtin_options(&self, output: OutputMode) {
         for (name, value) in [
             ("config", "no"),
             ("terminal", "no"),
             ("idle", "yes"),
-            ("force-window", "yes"),
             ("keep-open", "yes"),
             ("input-default-bindings", "no"),
             ("input-vo-keyboard", "no"),
@@ -220,7 +481,6 @@ impl Mpv {
             ("volume", "70"),
             ("sid", "no"),
             ("sub-visibility", "no"),
-            ("vo", "gpu-next"),
             ("hwdec", "auto-safe"),
             ("target-colorspace-hint", "auto"),
             ("hdr-compute-peak", "auto"),
@@ -235,25 +495,167 @@ impl Mpv {
             let _ = self.set_option(name, value);
         }
 
-        #[cfg(target_os = "windows")]
-        {
-            let _ = self.set_option("gpu-api", "d3d11");
-            let _ = self.set_option("gpu-context", "d3d11");
+        match output {
+            OutputMode::NativeWindow(wid) => {
+                let _ = self.set_option("force-window", "yes");
+                let _ = self.set_option("vo", "gpu-next");
+                #[cfg(target_os = "windows")]
+                {
+                    let _ = self.set_option("gpu-api", "d3d11");
+                    let _ = self.set_option("gpu-context", "d3d11");
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    let _ = self.set_option("gpu-api", "auto");
+                    let _ = self.set_option("gpu-context", "auto");
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = self.set_option("gpu-api", "opengl");
+                    let _ = self.set_option("gpu-context", "cocoa");
+                }
+                if let Some(wid) = wid {
+                    let _ = self.set_option("wid", &wid.to_string());
+                }
+            }
+            #[cfg(target_os = "linux")]
+            OutputMode::OpenGlWayland => {
+                let _ = self.set_option("force-window", "no");
+                let _ = self.set_option("vo", "libmpv");
+                let _ = self.set_option("gpu-api", "opengl");
+                let _ = self.set_option("gpu-context", "wayland");
+            }
         }
-        #[cfg(target_os = "linux")]
-        {
-            let _ = self.set_option("gpu-api", "auto");
-            let _ = self.set_option("gpu-context", "auto");
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = self.set_option("gpu-api", "opengl");
-            let _ = self.set_option("gpu-context", "cocoa");
-        }
+    }
 
-        if let Some(wid) = wid {
-            let _ = self.set_option("wid", &wid.to_string());
+    #[cfg(target_os = "linux")]
+    unsafe fn create_render_context(
+        &mut self,
+        get_proc_address_ctx: *mut c_void,
+        wl_display: *mut c_void,
+    ) -> Result<*mut MpvRenderContext, MpvError> {
+        let api_type = c"opengl";
+        let mut init_params = MpvOpenGlInitParams {
+            get_proc_address: Some(load_gl_proc_address),
+            get_proc_address_ctx,
+        };
+        let mut advanced_control: c_int = 1;
+        let mut params = vec![
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_API_TYPE,
+                data: api_type.as_ptr().cast_mut().cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_OPENGL_INIT_PARAMS,
+                data: (&mut init_params as *mut MpvOpenGlInitParams).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_ADVANCED_CONTROL,
+                data: (&mut advanced_control as *mut c_int).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_WL_DISPLAY,
+                data: wl_display,
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_INVALID,
+                data: ptr::null_mut(),
+            },
+        ];
+        let mut render_context = ptr::null_mut();
+        let result = unsafe {
+            (self.api.render_context_create)(&mut render_context, self.handle, params.as_mut_ptr())
+        };
+        if result < 0 {
+            return Err(MpvError::RenderContextFailed(self.error_text(result)));
         }
+        if render_context.is_null() {
+            return Err(MpvError::RenderContextFailed(
+                "libmpv 返回了空渲染上下文".to_owned(),
+            ));
+        }
+        Ok(render_context)
+    }
+
+    /// Ask libmpv whether a new frame or renderer reconfiguration is pending.
+    ///
+    /// # Safety
+    ///
+    /// The same current OpenGL context used to create this player must be
+    /// current on the calling thread.
+    #[cfg(target_os = "linux")]
+    pub unsafe fn render_context_update(&self) -> Result<u64, MpvError> {
+        let state = self
+            .render_state
+            .as_ref()
+            .ok_or(MpvError::RenderContextUnavailable)?;
+        Ok(unsafe { (self.api.render_context_update)(state.context) })
+    }
+
+    /// Render the current frame into an OpenGL framebuffer.
+    ///
+    /// # Safety
+    ///
+    /// The same current OpenGL context used to create this player must be
+    /// current on the calling thread. `fbo` must be complete and have the
+    /// supplied dimensions and internal format.
+    #[cfg(target_os = "linux")]
+    pub unsafe fn render_opengl(
+        &self,
+        fbo: c_int,
+        width: c_int,
+        height: c_int,
+        internal_format: c_int,
+        flip_y: bool,
+    ) -> Result<(), MpvError> {
+        let state = self
+            .render_state
+            .as_ref()
+            .ok_or(MpvError::RenderContextUnavailable)?;
+        let mut framebuffer = MpvOpenGlFbo {
+            fbo,
+            width,
+            height,
+            internal_format,
+        };
+        let mut flip: c_int = i32::from(flip_y);
+        let mut params = [
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_OPENGL_FBO,
+                data: (&mut framebuffer as *mut MpvOpenGlFbo).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_FLIP_Y,
+                data: (&mut flip as *mut c_int).cast(),
+            },
+            MpvRenderParam {
+                param_type: MPV_RENDER_PARAM_INVALID,
+                data: ptr::null_mut(),
+            },
+        ];
+        let result =
+            unsafe { (self.api.render_context_render)(state.context, params.as_mut_ptr()) };
+        if result < 0 {
+            Err(MpvError::CallFailed(self.error_text(result)))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Report that the rendered frame was presented.
+    ///
+    /// # Safety
+    ///
+    /// The same current OpenGL context used to create this player must be
+    /// current on the calling thread.
+    #[cfg(target_os = "linux")]
+    pub unsafe fn render_context_report_swap(&self) -> Result<(), MpvError> {
+        let state = self
+            .render_state
+            .as_ref()
+            .ok_or(MpvError::RenderContextUnavailable)?;
+        unsafe { (self.api.render_context_report_swap)(state.context) };
+        Ok(())
     }
 
     pub fn set_option(&self, name: &str, value: &str) -> bool {
@@ -398,6 +800,14 @@ impl Mpv {
 
 impl Drop for Mpv {
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(state) = self.render_state.take() {
+            unsafe {
+                (self.api.render_context_set_update_callback)(state.context, None, ptr::null_mut());
+                (self.api.render_context_free)(state.context);
+            }
+            drop(state);
+        }
         if !self.handle.is_null() {
             unsafe { (self.api.terminate_destroy)(self.handle) };
             self.handle = ptr::null_mut();
