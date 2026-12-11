@@ -8,6 +8,14 @@ Windows 10/11 x64 与 Linux 视频截帧工具，使用 Rust 2024、egui/eframe 
 
 > Windows 默认使用 Win32 子窗口 + libmpv `wid` + D3D11。Linux 使用 libmpv render API + egui glow 离屏纹理，在原生 Wayland（GNOME）会话中无需 XWayland。
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/framegrab-main-window.png" alt="FrameGrab 主界面：视频预览、字幕与截图设置" width="1200">
+</p>
+
+主界面集中展示视频预览、播放控制、内嵌字幕、输出目录以及单张和批量截图设置。
+
 ## 功能
 
 - 拖放或打开本地视频。
