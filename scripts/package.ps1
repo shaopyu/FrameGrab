@@ -11,17 +11,17 @@ if (!(Test-Path (Join-Path $payload 'FrameGrab.exe'))) {
 }
 $release = Join-Path $root 'release'
 foreach ($item in @(
-    @{ Source = 'packaging\FrameGrab.PerUser.wxs'; Name = 'FrameGrab-1.0.4-x64-user.msi' },
-    @{ Source = 'packaging\FrameGrab.PerMachine.wxs'; Name = 'FrameGrab-1.0.4-x64-machine.msi' }
+    @{ Source = 'packaging\FrameGrab.PerUser.wxs'; Name = 'FrameGrab-1.0.5-x64-user.msi' },
+    @{ Source = 'packaging\FrameGrab.PerMachine.wxs'; Name = 'FrameGrab-1.0.5-x64-machine.msi' }
 )) {
     $output = Join-Path $release $item.Name
     & $wix.FullName build (Join-Path $root $item.Source) -arch x64 -d "PayloadDir=$payload" -o $output
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 $outputs = @(
-    (Join-Path $release 'FrameGrab-1.0.4-portable.zip'),
-    (Join-Path $release 'FrameGrab-1.0.4-x64-machine.msi'),
-    (Join-Path $release 'FrameGrab-1.0.4-x64-user.msi')
+    (Join-Path $release 'FrameGrab-1.0.5-portable.zip'),
+    (Join-Path $release 'FrameGrab-1.0.5-x64-machine.msi'),
+    (Join-Path $release 'FrameGrab-1.0.5-x64-user.msi')
 )
 $checksumLines = foreach ($file in $outputs) {
     if (!(Test-Path -LiteralPath $file)) { throw "Missing release output: $file" }

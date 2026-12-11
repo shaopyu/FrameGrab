@@ -7,7 +7,6 @@
 FrameGrab 是 Windows 10/11 x64 与 Linux 视频自动截图工具；当前 Linux 验收平台为 Ubuntu 26.10、GNOME 原生 Wayland。
 
 - 默认实现使用 Rust 2024、egui/eframe 和动态加载的 LGPL libmpv；Windows 发布包使用 0.42，Linux 使用系统 libmpv SONAME。
-- 旧 C++20/Win32/Direct2D 实现保留在 `src/`，作为迁移参考和临时回退。
 - 不使用 Electron、Chromium、Node.js UI、WebView 或 .NET UI。
 - 优先保证交互响应、Unicode 路径正确和可发布性，同时控制安装包体积。
 - Windows HDR/Dolby Vision 通过 D3D11 直通预览；Linux 通过 libmpv OpenGL render API 预览。截图统一输出兼容性优先的 8-bit sRGB SDR 图片，不得携带 HDR 色彩标签。
@@ -18,11 +17,10 @@ FrameGrab 是 Windows 10/11 x64 与 Linux 视频自动截图工具；当前 Linu
 - `crates/framegrab-core/`：平台无关的时间、路径、设置和自动均分逻辑。
 - `crates/framegrab-mpv/`：libmpv 动态加载、FFI、命令和事件封装。
 - `crates/framegrab-app/`：Rust 主程序、egui UI、截图任务和平台预览表面。
-- `src/`、`tests/`、`CMakeLists.txt`：旧 C++/Win32 实现及其测试，非默认构建路径。
 - `resources/`：Windows 资源、Logo 源图和生成后的图标。
 - `vendor/winit/`：winit 0.30.13 的本地 Wayland 文件拖放回移补丁，包含 Apache-2.0 许可证和来源说明；升级到上游已支持 Wayland DnD 的版本后移除。
 - `vendor/egui-winit/`：本地停用会抢占 Wayland DnD 的 `smithay-clipboard` 后端，保留 `arboard` 文本剪贴板；升级到不创建冲突 data device 的上游版本后移除。
-- `scripts/`：依赖下载、Rust/C++ 构建、图标生成和 MSI 打包脚本。
+- `scripts/`：依赖下载、Rust 构建、图标生成和 MSI 打包脚本。
 - `packaging/`：当前用户和所有用户两个 WiX 安装包定义。
 - `third_party/`、`build-*/`、`target/`、`tools/`、`release/portable/`、ZIP/MSI：本地生成或下载内容，不应提交。
 
@@ -46,9 +44,6 @@ Windows 常用命令：
 
 # 仅运行 Rust 测试
 rustup run stable-x86_64-pc-windows-gnu cargo test --workspace --locked
-
-# 构建旧 C++ 实现（仅回退/对照）
-.\scripts\build-cpp.ps1 -BuildDir build-framegrab-cpp
 
 # 构建两种 MSI，需要 tools\wix4 中可用的 WiX 4 运行时
 .\scripts\package.ps1
@@ -88,7 +83,6 @@ Linux 启动前必须确认 `XDG_SESSION_TYPE=wayland`，且 `ldconfig -p | grep
 已知构建环境问题：
 
 - 当前 MinGW `windres` 在包含中文的源码路径下可能报 `Bad file descriptor`。`scripts/build.ps1` 会通过临时 ASCII 盘符映射规避，不要因此修改产品代码。
-- 不要复用从其他绝对路径迁移过来的 `CMakeCache.txt`。
 - Rust `target/` 不应提交，构建脚本默认使用 `build-framegrab/` 作为 `CARGO_TARGET_DIR`。
 
 ## 修改约束
@@ -133,7 +127,7 @@ Linux 启动前必须确认 `XDG_SESSION_TYPE=wayland`，且 `ldconfig -p | grep
 
 ## 发布
 
-- 当前版本号位于 `Cargo.toml`、`crates/framegrab-app/build.rs`、旧 C++ 资源和两个 WiX 定义文件中，发布前统一修改。
+- 当前版本号位于 `Cargo.toml`、`crates/framegrab-app/build.rs` 和两个 WiX 定义文件中，发布前统一修改。
 - 发布文件命名使用 `FrameGrab-<version>-...`。
 - 发布产物包括：便携 ZIP、当前用户 MSI、所有用户 MSI。
 - 发布后更新并校验 `release/SHA256SUMS.txt`。

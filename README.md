@@ -6,7 +6,7 @@
 
 Windows 10/11 x64 与 Linux 视频截帧工具，使用 Rust 2024、egui/eframe 和动态加载的 LGPL libmpv。应用保持原生桌面进程，不使用 Electron、Chromium、Node.js UI、WebView 或 .NET UI。
 
-> Windows 默认使用 Win32 子窗口 + libmpv `wid` + D3D11。Linux 使用 libmpv render API + egui glow 离屏纹理，在原生 Wayland（GNOME）会话中无需 XWayland。旧 C++/Win32 实现保留在 `src/`，仅作为迁移参考和临时回退。
+> Windows 默认使用 Win32 子窗口 + libmpv `wid` + D3D11。Linux 使用 libmpv render API + egui glow 离屏纹理，在原生 Wayland（GNOME）会话中无需 XWayland。
 
 ## 功能
 
@@ -26,7 +26,6 @@ Windows 10/11 x64 与 Linux 视频截帧工具，使用 Rust 2024、egui/eframe 
 - `crates/framegrab-core/`：时间、自动均分、文件名、设置模型等平台无关逻辑。
 - `crates/framegrab-mpv/`：libmpv 动态加载、FFI 安全封装、播放命令、事件和 OpenGL render API。
 - `crates/framegrab-app/`：egui 界面、截图任务、字幕控制、平台预览层。
-- `src/`：旧 C++/Win32 实现，作为迁移参考和临时回退。
 
 更多结构说明见 `ARCHITECTURE.md`。
 
@@ -50,18 +49,12 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT --scope user
 1. 下载并校验 libmpv 0.42.0 x86_64 LGPL 包。
 2. 构建 Rust release 可执行文件。
 3. 运行 workspace 单元测试。
-4. 生成 `release/portable` 和 `release/FrameGrab-1.0.4-portable.zip`。
+4. 生成 `release/portable` 和 `release/FrameGrab-1.0.5-portable.zip`。
 
 可选构建 MSI：
 
 ```powershell
 .\scripts\package.ps1
-```
-
-旧 C++ 实现：
-
-```powershell
-.\scripts\build-cpp.ps1 -BuildDir build-framegrab-cpp
 ```
 
 ## Linux（Ubuntu 26.10 / GNOME Wayland）构建
