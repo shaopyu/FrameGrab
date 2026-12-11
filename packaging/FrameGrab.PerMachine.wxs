@@ -1,6 +1,6 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="帧取 FrameGrab（所有用户）"
-           Language="2052" Version="1.0.3.0"
+           Language="2052" Version="1.0.4.0"
            Manufacturer="FrameGrab"
            UpgradeCode="8E56A5D3-8B65-4A33-96D9-3B1F03FA6827"
            Scope="perMachine" Compressed="yes" ProductCode="*">

@@ -50,7 +50,7 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT --scope user
 1. 下载并校验 libmpv 0.42.0 x86_64 LGPL 包。
 2. 构建 Rust release 可执行文件。
 3. 运行 workspace 单元测试。
-4. 生成 `release/portable` 和 `release/FrameGrab-1.0.3-portable.zip`。
+4. 生成 `release/portable` 和 `release/FrameGrab-1.0.4-portable.zip`。
 
 可选构建 MSI：
 

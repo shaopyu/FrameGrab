@@ -80,7 +80,7 @@ Copy-Item -LiteralPath (Join-Path $root 'resources\icons\FrameGrab-256.png') -De
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $portable -Force
 Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination $portable -Force
 
-$zip = Join-Path $release 'FrameGrab-1.0.3-portable.zip'
+$zip = Join-Path $release 'FrameGrab-1.0.4-portable.zip'
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Compress-Archive -Path (Join-Path $portable '*') -DestinationPath $zip -CompressionLevel Optimal
 

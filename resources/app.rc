@@ -23,11 +23,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "FrameGrab"
             VALUE "FileDescription", "帧取 FrameGrab - 原生视频截帧工具"
-            VALUE "FileVersion", "1.0.3"
+            VALUE "FileVersion", "1.0.4"
             VALUE "InternalName", "FrameGrab"
             VALUE "OriginalFilename", "FrameGrab.exe"
             VALUE "ProductName", "帧取 FrameGrab"
-            VALUE "ProductVersion", "1.0.3"
+            VALUE "ProductVersion", "1.0.4"
         END
     END
     BLOCK "VarFileInfo"

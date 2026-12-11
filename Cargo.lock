@@ -957,7 +957,7 @@ dependencies = [
 
 [[package]]
 name = "framegrab-app"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "crossbeam-channel",
  "directories",
@@ -975,11 +975,11 @@ dependencies = [
 
 [[package]]
 name = "framegrab-core"
-version = "1.0.3"
+version = "1.0.4"
 
 [[package]]
 name = "framegrab-mpv"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "libc",
  "libloading",
